@@ -45,11 +45,12 @@ func wirePost(row store.GetPostRow) Post {
 		EditedAt:        nullInt(row.EditedAt),
 		CommentCount:    row.CommentCount,
 		Reactions:       reactionsOf(row.Reactions),
+		ShareIn:         append([]string{}, perm.ShareDestinations(perm.Group{Kind: row.GroupKind, Visibility: row.GroupVisibility, Mode: row.GroupMode}, row.GroupID, row.HomeMode)...),
 	}
 }
 
 func wireComment(row store.GetCommentRow) Comment {
-	return Comment{
+	c := Comment{
 		ID:           row.ID,
 		PostID:       row.PostID,
 		GroupID:      row.GroupID,
@@ -61,6 +62,10 @@ func wireComment(row store.GetCommentRow) Comment {
 		EditedAt:     nullInt(row.EditedAt),
 		Reactions:    reactionsOf(row.Reactions),
 	}
+	if row.ShareMessageID.Valid {
+		c.Share = &CommentShare{MessageID: row.ShareMessageID.String, GroupID: row.ShareGroupID.String}
+	}
+	return c
 }
 
 func wireMessage(row store.GetMessageRow) Message {
@@ -79,6 +84,9 @@ func wireMessage(row store.GetMessageRow) Message {
 		u := wireUser(row.SubjectID.String, row.SubjectUsername.String, row.SubjectPictureID)
 		m.Subject = &u
 	}
+	if row.SharePostID.Valid {
+		m.Share = &MessageShare{PostID: row.SharePostID.String}
+	}
 	if row.ReplyTo.Valid {
 		rt := &ReplyTo{ID: row.ReplyTo.String}
 		if row.ReplyDeletedAt.Valid || !row.ReplyAuthorID.Valid {
@@ -87,6 +95,7 @@ func wireMessage(row store.GetMessageRow) Message {
 			u := wireUser(row.ReplyAuthorID.String, row.ReplyAuthorUsername.String, row.ReplyAuthorPictureID)
 			rt.Author = &u
 			rt.Text = excerpt(row.ReplyText.String, 200)
+			rt.Shared = row.ReplyShared != 0
 		}
 		m.ReplyTo = rt
 	}

@@ -44,11 +44,18 @@ func CanSee(a Actor) bool { return a.member() }
 // Post holds the fields of a post that the rules use.
 type Post struct{ AuthorID string }
 
-// Comment holds the fields of a comment that the rules use. They are the comment's author and the author of the post it is on.
-type Comment struct{ AuthorID, PostAuthorID string }
+// Comment holds the fields of a comment that the rules use. They are the comment's author and the author of the post it
+// is on. Shared is true for the comment that records a share of the post in a chat.
+type Comment struct {
+	AuthorID, PostAuthorID string
+	Shared                 bool
+}
 
-// Message holds the fields of a chat message that the rules use.
-type Message struct{ AuthorID string }
+// Message holds the fields of a chat message that the rules use. Shared is true for a message that shares a post.
+type Message struct {
+	AuthorID string
+	Shared   bool
+}
 
 // Group holds the fields of a group that the rules use.
 type Group struct{ Kind, Visibility, Mode string }
@@ -69,8 +76,22 @@ func PostDestination(a Actor, g Group) bool {
 // DeletePost allows the author and the group's staff.
 func DeletePost(a Actor, p Post) bool { return a.member() && (a.ID == p.AuthorID || a.staff()) }
 
-// EditComment allows only the author.
-func EditComment(a Actor, c Comment) bool { return a.member() && a.ID == c.AuthorID }
+// ShareDestinations lists the chats that a post in the source group can be shared in, in menu order. A post in Home or
+// an open room can go to Home's chat. A post in a room can go to that room's chat. A chat that is turned off is left
+// out. Anyone who can see the post belongs to both groups, so the list is the same for every viewer.
+func ShareDestinations(source Group, sourceID, homeMode string) []string {
+	var out []string
+	if homeMode != ModePosts && (source.Kind == KindRoot || (source.Kind == KindGroup && source.Visibility == "open")) {
+		out = append(out, Root)
+	}
+	if source.Kind == KindGroup && source.Mode != ModePosts {
+		out = append(out, sourceID)
+	}
+	return out
+}
+
+// EditComment allows only the author. The comment that records a share has no text to edit.
+func EditComment(a Actor, c Comment) bool { return a.member() && a.ID == c.AuthorID && !c.Shared }
 
 // DeleteComment allows the comment's author, the author of the post it is on, and the group's staff.
 func DeleteComment(a Actor, c Comment) bool {
@@ -80,8 +101,9 @@ func DeleteComment(a Actor, c Comment) bool {
 // PinPost allows the group's owner and moderators.
 func PinPost(a Actor) bool { return a.staff() }
 
-// EditMessage allows only the author while they can still see the group.
-func EditMessage(a Actor, m Message) bool { return a.member() && a.ID == m.AuthorID }
+// EditMessage allows only the author while they can still see the group. A message that shares a post has no text to
+// edit.
+func EditMessage(a Actor, m Message) bool { return a.member() && a.ID == m.AuthorID && !m.Shared }
 
 // DeleteMessage allows the author and the group's staff.
 func DeleteMessage(a Actor, m Message) bool { return a.member() && (a.ID == m.AuthorID || a.staff()) }

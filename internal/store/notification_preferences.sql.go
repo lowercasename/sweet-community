@@ -57,7 +57,8 @@ func (q *Queries) GetPostMarker(ctx context.Context, arg GetPostMarkerParams) (G
 
 const getPostNotificationPreference = `-- name: GetPostNotificationPreference :one
 SELECT p.id AS post_id, CAST(COALESCE(pref.enabled,
-    p.author_id = ?1 OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = ?1)) AS INTEGER) AS enabled, CAST(COALESCE(pref.enabled = 0, 0) AS INTEGER) AS muted
+    p.author_id = ?1 OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = ?1
+        AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id))) AS INTEGER) AS enabled, CAST(COALESCE(pref.enabled = 0, 0) AS INTEGER) AS muted
 FROM posts p LEFT JOIN post_notification_preferences pref ON pref.post_id = p.id AND pref.user_id = ?1
 WHERE p.id = ?2
 `
@@ -140,7 +141,8 @@ SELECT m.user_id FROM posts p JOIN memberships m ON m.group_id = p.group_id
 JOIN users u ON u.id = m.user_id
 LEFT JOIN post_notification_preferences pref ON pref.post_id = p.id AND pref.user_id = m.user_id
 WHERE p.id = ?1 AND u.removed_at IS NULL
-AND COALESCE(pref.enabled, p.author_id = m.user_id OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = m.user_id))
+AND COALESCE(pref.enabled, p.author_id = m.user_id OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = m.user_id
+    AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id)))
 `
 
 func (q *Queries) ListPostFollowers(ctx context.Context, postID string) ([]string, error) {

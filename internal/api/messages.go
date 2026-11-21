@@ -32,7 +32,15 @@ type Message struct {
 	Kind      string     `json:"kind"`
 	Subject   *User      `json:"subject"`
 	Reactions []Reaction `json:"reactions"`
-	Can       Can        `json:"can"`
+	// Share is set on a message that shares a post. The message has no body. The client shows the post's current
+	// state, which it fetches with the post's own permission check.
+	Share *MessageShare `json:"share"`
+	Can   Can           `json:"can"`
+}
+
+// MessageShare names the post that a message shares.
+type MessageShare struct {
+	PostID string `json:"post_id"`
 }
 
 // ReplyTo is a snippet of the message a reply answers, built from the
@@ -43,6 +51,8 @@ type ReplyTo struct {
 	Author  *User  `json:"author"`
 	Text    string `json:"text"`
 	Deleted bool   `json:"deleted"`
+	// Shared is true when the original shares a post, so its text is empty.
+	Shared bool `json:"shared"`
 }
 
 // listMessages returns one page of a group's chat, newest first. The client sorts it for display.
@@ -252,8 +262,9 @@ func (s *Server) deleteMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeMessage deletes a live message and empties its text. It returns the message_delete event, then the events of
-// the replies to it. The replies are logged again so that their quotes say the original is deleted and the log no
-// longer holds its text. The delete handler, a report's Delete action and the removal of a user all use it.
+// the replies to it, then the deletion of the comment that records the message's share, if it shares a post. The
+// replies are logged again so that their quotes say the original is deleted and the log no longer holds its text. The
+// delete handler, a report's Delete action and the removal of a user all use it.
 func removeMessage(ctx context.Context, qtx *store.Queries, id, groupID string, now int64) ([]events.Entry, error) {
 	if err := qtx.DeleteMessage(ctx, store.DeleteMessageParams{DeletedAt: sql.NullInt64{Int64: now, Valid: true}, ID: id}); err != nil {
 		return nil, err
@@ -265,7 +276,12 @@ func removeMessage(ctx context.Context, qtx *store.Queries, id, groupID string, 
 	if err != nil {
 		return nil, err
 	}
-	return append([]events.Entry{{Kind: "message_delete", Payload: map[string]string{"id": id, "group_id": groupID}}}, replies...), nil
+	shared, err := removeShareComments(ctx, qtx, id, "", now)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]events.Entry{{Kind: "message_delete", Payload: map[string]string{"id": id, "group_id": groupID}}}, replies...)
+	return append(out, shared...), nil
 }
 
 // replyEvents logs the live replies to a deleted message again, so their quotes say the original is deleted and the
@@ -328,7 +344,7 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, status, err
 		}
-		if owners.Kind != MessageKind || !perm.EditMessage(a, perm.Message{AuthorID: owners.AuthorID}) {
+		if owners.Kind != MessageKind || !perm.EditMessage(a, perm.Message{AuthorID: owners.AuthorID, Shared: owners.Shared != 0}) {
 			return nil, http.StatusForbidden, errors.New("Not your message")
 		}
 		if err := qtx.EditMessage(r.Context(), store.EditMessageParams{ID: id, BodyHtml: clean, BodyText: sanitize.Text(clean), EditedAt: sql.NullInt64{Int64: now, Valid: true}}); err != nil {

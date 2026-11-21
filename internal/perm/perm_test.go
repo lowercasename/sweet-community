@@ -50,6 +50,9 @@ func TestRules(t *testing.T) {
 		{"outsider deletes nothing", DeletePost(outsider, kitsPost), false},
 
 		{"author edits own comment", EditComment(mo, mosComment), true},
+		{"author cannot edit the comment that records a share", EditComment(mo, Comment{AuthorID: "mo", PostAuthorID: "kit", Shared: true}), false},
+		{"author cannot edit a message that shares a post", EditMessage(mo, Message{AuthorID: "mo", Shared: true}), false},
+		{"author deletes own message that shares a post", DeleteMessage(mo, Message{AuthorID: "mo", Shared: true}), true},
 		{"post author edits a comment on their post", EditComment(kit, mosComment), false},
 		{"owner edits a comment", EditComment(owner, mosComment), false},
 
@@ -171,5 +174,37 @@ func TestPinAndEditMessage(t *testing.T) {
 		if PinPost(a) != tc.pin || EditMessage(a, Message{AuthorID: "author"}) != tc.edit {
 			t.Errorf("permissions for %+v", tc)
 		}
+	}
+}
+
+// The chats a post can be shared in, in menu order, for each kind of source group and each chat setting.
+func TestShareDestinations(t *testing.T) {
+	cases := []struct {
+		name     string
+		source   Group
+		homeMode string
+		want     []string
+	}{
+		{"Home post", Group{Kind: KindRoot, Mode: ModeBoth}, ModeBoth, []string{Root}},
+		{"Home post with Home chat off", Group{Kind: KindRoot, Mode: ModePosts}, ModePosts, nil},
+		{"open room post", Group{Kind: KindGroup, Visibility: "open", Mode: ModeBoth}, ModeBoth, []string{Root, "room"}},
+		{"open room post with Home chat off", Group{Kind: KindGroup, Visibility: "open", Mode: ModeBoth}, ModePosts, []string{"room"}},
+		{"open room post in a posts-only room", Group{Kind: KindGroup, Visibility: "open", Mode: ModePosts}, ModeBoth, []string{Root}},
+		{"private room post", Group{Kind: KindGroup, Visibility: "private", Mode: ModeBoth}, ModeBoth, []string{"room"}},
+		{"private room post in a posts-only room", Group{Kind: KindGroup, Visibility: "private", Mode: ModePosts}, ModeBoth, nil},
+		{"conversation", Group{Kind: KindDM, Mode: ModeChat}, ModeBoth, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ShareDestinations(c.source, "room", c.homeMode)
+			if len(got) != len(c.want) {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+			for i := range got {
+				if got[i] != c.want[i] {
+					t.Fatalf("got %v, want %v", got, c.want)
+				}
+			}
+		})
 	}
 }

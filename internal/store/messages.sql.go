@@ -143,11 +143,14 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        ru.id AS reply_author_id, ru.username AS reply_author_username, ru.picture_id AS reply_author_picture_id,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
+LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.id = ?1 AND m.deleted_at IS NULL
 `
 
@@ -172,6 +175,8 @@ type GetMessageRow struct {
 	SubjectUsername      sql.NullString
 	SubjectPictureID     sql.NullString
 	Reactions            string
+	SharePostID          sql.NullString
+	ReplyShared          int64
 }
 
 func (q *Queries) GetMessage(ctx context.Context, id string) (GetMessageRow, error) {
@@ -198,12 +203,15 @@ func (q *Queries) GetMessage(ctx context.Context, id string) (GetMessageRow, err
 		&i.SubjectUsername,
 		&i.SubjectPictureID,
 		&i.Reactions,
+		&i.SharePostID,
+		&i.ReplyShared,
 	)
 	return i, err
 }
 
 const getMessageOwners = `-- name: GetMessageOwners :one
-SELECT m.author_id, m.group_id, m.kind FROM messages m JOIN groups g ON g.id = m.group_id
+SELECT m.author_id, m.group_id, m.kind, CAST(EXISTS (SELECT 1 FROM shares s WHERE s.message_id = m.id) AS INTEGER) AS shared
+FROM messages m JOIN groups g ON g.id = m.group_id
 WHERE m.id = ?1 AND m.deleted_at IS NULL AND g.deleted_at IS NULL
 `
 
@@ -211,12 +219,18 @@ type GetMessageOwnersRow struct {
 	AuthorID string
 	GroupID  string
 	Kind     string
+	Shared   int64
 }
 
 func (q *Queries) GetMessageOwners(ctx context.Context, id string) (GetMessageOwnersRow, error) {
 	row := q.db.QueryRowContext(ctx, getMessageOwners, id)
 	var i GetMessageOwnersRow
-	err := row.Scan(&i.AuthorID, &i.GroupID, &i.Kind)
+	err := row.Scan(
+		&i.AuthorID,
+		&i.GroupID,
+		&i.Kind,
+		&i.Shared,
+	)
 	return i, err
 }
 
@@ -261,11 +275,14 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        ru.id AS reply_author_id, ru.username AS reply_author_username, ru.picture_id AS reply_author_picture_id,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
+LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.group_id = ?1 AND m.deleted_at IS NULL AND m.created_at <= ?2
   AND (m.created_at < ?2 OR m.id < ?3)
 ORDER BY m.created_at DESC, m.id DESC
@@ -300,6 +317,8 @@ type ListMessagesRow struct {
 	SubjectUsername      sql.NullString
 	SubjectPictureID     sql.NullString
 	Reactions            string
+	SharePostID          sql.NullString
+	ReplyShared          int64
 }
 
 // Chat messages belong to a group's chat. The handler checks membership.
@@ -340,6 +359,8 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 			&i.SubjectUsername,
 			&i.SubjectPictureID,
 			&i.Reactions,
+			&i.SharePostID,
+			&i.ReplyShared,
 		); err != nil {
 			return nil, err
 		}
@@ -361,11 +382,14 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        ru.id AS reply_author_id, ru.username AS reply_author_username, ru.picture_id AS reply_author_picture_id,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
+LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.group_id = ?1 AND m.deleted_at IS NULL AND m.created_at >= ?2
   AND (m.created_at > ?2 OR m.id >= ?3)
 ORDER BY m.created_at ASC, m.id ASC
@@ -400,6 +424,8 @@ type ListMessagesFromRow struct {
 	SubjectUsername      sql.NullString
 	SubjectPictureID     sql.NullString
 	Reactions            string
+	SharePostID          sql.NullString
+	ReplyShared          int64
 }
 
 // The messages at or after a position, oldest first. The columns match GetMessage.
@@ -438,6 +464,8 @@ func (q *Queries) ListMessagesFrom(ctx context.Context, arg ListMessagesFromPara
 			&i.SubjectUsername,
 			&i.SubjectPictureID,
 			&i.Reactions,
+			&i.SharePostID,
+			&i.ReplyShared,
 		); err != nil {
 			return nil, err
 		}

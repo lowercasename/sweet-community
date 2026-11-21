@@ -127,8 +127,11 @@ const getComment = `-- name: GetComment :one
 SELECT c.id, c.post_id, c.body_html, c.body_text, c.created_at, c.edited_at, p.author_id AS post_author_id, p.group_id,
        u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.message_id AS share_message_id, shm.group_id AS share_group_id
 FROM comments c JOIN users u ON u.id = c.author_id JOIN posts p ON p.id = c.post_id
+LEFT JOIN shares sh ON sh.comment_id = c.id
+LEFT JOIN messages shm ON shm.id = sh.message_id
 WHERE c.id = ?1 AND c.deleted_at IS NULL
 `
 
@@ -145,6 +148,8 @@ type GetCommentRow struct {
 	AuthorUsername  string
 	AuthorPictureID sql.NullString
 	Reactions       string
+	ShareMessageID  sql.NullString
+	ShareGroupID    sql.NullString
 }
 
 func (q *Queries) GetComment(ctx context.Context, id string) (GetCommentRow, error) {
@@ -163,12 +168,15 @@ func (q *Queries) GetComment(ctx context.Context, id string) (GetCommentRow, err
 		&i.AuthorUsername,
 		&i.AuthorPictureID,
 		&i.Reactions,
+		&i.ShareMessageID,
+		&i.ShareGroupID,
 	)
 	return i, err
 }
 
 const getCommentOwners = `-- name: GetCommentOwners :one
-SELECT c.post_id, c.author_id, p.author_id AS post_author_id, p.group_id
+SELECT c.post_id, c.author_id, p.author_id AS post_author_id, p.group_id,
+       CAST(EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id) AS INTEGER) AS shared
 FROM comments c JOIN posts p ON p.id = c.post_id JOIN groups g ON g.id = p.group_id
 WHERE c.id = ?1 AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND g.deleted_at IS NULL
 `
@@ -178,6 +186,7 @@ type GetCommentOwnersRow struct {
 	AuthorID     string
 	PostAuthorID string
 	GroupID      string
+	Shared       int64
 }
 
 func (q *Queries) GetCommentOwners(ctx context.Context, id string) (GetCommentOwnersRow, error) {
@@ -188,6 +197,7 @@ func (q *Queries) GetCommentOwners(ctx context.Context, id string) (GetCommentOw
 		&i.AuthorID,
 		&i.PostAuthorID,
 		&i.GroupID,
+		&i.Shared,
 	)
 	return i, err
 }
@@ -197,8 +207,11 @@ const listComments = `-- name: ListComments :many
 SELECT c.id, c.post_id, c.body_html, c.body_text, c.created_at, c.edited_at, p.author_id AS post_author_id, p.group_id,
        u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.message_id AS share_message_id, shm.group_id AS share_group_id
 FROM comments c JOIN users u ON u.id = c.author_id JOIN posts p ON p.id = c.post_id
+LEFT JOIN shares sh ON sh.comment_id = c.id
+LEFT JOIN messages shm ON shm.id = sh.message_id
 WHERE c.post_id = ?1 AND c.deleted_at IS NULL AND c.created_at <= ?2
   AND (c.created_at < ?2 OR c.id < ?3)
 ORDER BY c.created_at DESC, c.id DESC
@@ -225,6 +238,8 @@ type ListCommentsRow struct {
 	AuthorUsername  string
 	AuthorPictureID sql.NullString
 	Reactions       string
+	ShareMessageID  sql.NullString
+	ShareGroupID    sql.NullString
 }
 
 // A comment belongs to a group through its post. The handler checks
@@ -257,6 +272,8 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 			&i.AuthorUsername,
 			&i.AuthorPictureID,
 			&i.Reactions,
+			&i.ShareMessageID,
+			&i.ShareGroupID,
 		); err != nil {
 			return nil, err
 		}

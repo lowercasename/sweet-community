@@ -31,7 +31,15 @@ type Comment struct {
 	CreatedAt    int64      `json:"created_at"`
 	EditedAt     *int64     `json:"edited_at"`
 	Reactions    []Reaction `json:"reactions"`
-	Can          Can        `json:"can"`
+	// Share is set on the comment that records a share of the post in a chat.
+	Share *CommentShare `json:"share"`
+	Can   Can           `json:"can"`
+}
+
+// CommentShare names the chat message that a share's comment links to, and the message's group.
+type CommentShare struct {
+	MessageID string `json:"message_id"`
+	GroupID   string `json:"group_id"`
 }
 
 // postActor resolves a post's owners and the viewer's Actor in the post's
@@ -177,7 +185,7 @@ func (s *Server) editComment(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, status, err
 		}
-		if !perm.EditComment(a, perm.Comment{AuthorID: owners.AuthorID, PostAuthorID: owners.PostAuthorID}) {
+		if !perm.EditComment(a, perm.Comment{AuthorID: owners.AuthorID, PostAuthorID: owners.PostAuthorID, Shared: owners.Shared != 0}) {
 			return nil, http.StatusForbidden, errors.New("Not your comment")
 		}
 		if err := qtx.EditComment(r.Context(), store.EditCommentParams{

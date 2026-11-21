@@ -6,8 +6,11 @@
 SELECT c.id, c.post_id, c.body_html, c.body_text, c.created_at, c.edited_at, p.author_id AS post_author_id, p.group_id,
        u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.message_id AS share_message_id, shm.group_id AS share_group_id
 FROM comments c JOIN users u ON u.id = c.author_id JOIN posts p ON p.id = c.post_id
+LEFT JOIN shares sh ON sh.comment_id = c.id
+LEFT JOIN messages shm ON shm.id = sh.message_id
 WHERE c.post_id = sqlc.arg(post_id) AND c.deleted_at IS NULL AND c.created_at <= sqlc.arg(before)
   AND (c.created_at < sqlc.arg(before) OR c.id < sqlc.arg(before_id))
 ORDER BY c.created_at DESC, c.id DESC
@@ -17,8 +20,11 @@ LIMIT sqlc.arg(page_size);
 SELECT c.id, c.post_id, c.body_html, c.body_text, c.created_at, c.edited_at, p.author_id AS post_author_id, p.group_id,
        u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
-             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = c.id ORDER BY rowid) x) AS TEXT) AS reactions,
+       sh.message_id AS share_message_id, shm.group_id AS share_group_id
 FROM comments c JOIN users u ON u.id = c.author_id JOIN posts p ON p.id = c.post_id
+LEFT JOIN shares sh ON sh.comment_id = c.id
+LEFT JOIN messages shm ON shm.id = sh.message_id
 WHERE c.id = sqlc.arg(id) AND c.deleted_at IS NULL;
 
 -- name: CreateComment :exec
@@ -26,7 +32,8 @@ INSERT INTO comments (id, post_id, author_id, body_html, body_text, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(post_id), sqlc.arg(author_id), sqlc.arg(body_html), sqlc.arg(body_text), sqlc.arg(created_at));
 
 -- name: GetCommentOwners :one
-SELECT c.post_id, c.author_id, p.author_id AS post_author_id, p.group_id
+SELECT c.post_id, c.author_id, p.author_id AS post_author_id, p.group_id,
+       CAST(EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id) AS INTEGER) AS shared
 FROM comments c JOIN posts p ON p.id = c.post_id JOIN groups g ON g.id = p.group_id
 WHERE c.id = sqlc.arg(id) AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND g.deleted_at IS NULL;
 

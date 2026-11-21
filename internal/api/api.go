@@ -63,7 +63,9 @@ type Post struct {
 	EditedAt        *int64     `json:"edited_at"`
 	CommentCount    int64      `json:"comment_count"`
 	Reactions       []Reaction `json:"reactions"`
-	Can             Can        `json:"can"`
+	// ShareIn lists the chats the post can be shared in, in menu order (perm.ShareDestinations).
+	ShareIn []string `json:"share_in"`
+	Can     Can      `json:"can"`
 }
 
 // forViewer fills in the viewer's can flags on a post, comment, message, group,
@@ -88,7 +90,7 @@ func forViewer(a perm.Actor, v any, st Settings) any {
 		return &p
 	case *Comment:
 		c := *x
-		pc := perm.Comment{AuthorID: c.Author.ID, PostAuthorID: c.PostAuthorID}
+		pc := perm.Comment{AuthorID: c.Author.ID, PostAuthorID: c.PostAuthorID, Shared: c.Share != nil}
 		c.Can = Can{
 			Edit: perm.EditComment(a, pc), Delete: perm.DeleteComment(a, pc), Report: perm.Report(a, pc.AuthorID),
 			DeleteByRole: perm.ByRole(a, func(x perm.Actor) bool { return perm.DeleteComment(x, pc) }),
@@ -98,7 +100,7 @@ func forViewer(a perm.Actor, v any, st Settings) any {
 		m := *x
 		// A joined or added line cannot be deleted or reported by anyone.
 		if m.Kind == MessageKind {
-			pm := perm.Message{AuthorID: m.Author.ID}
+			pm := perm.Message{AuthorID: m.Author.ID, Shared: m.Share != nil}
 			m.Can = Can{
 				Edit: perm.EditMessage(a, pm), Delete: perm.DeleteMessage(a, pm), Report: perm.Report(a, m.Author.ID),
 				DeleteByRole: perm.ByRole(a, func(x perm.Actor) bool { return perm.DeleteMessage(x, pm) }),
@@ -232,6 +234,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/posts/{id}", s.requireAuth(s.deletePost))
 	mux.HandleFunc("GET /api/posts/{id}/comments", s.requireAuth(s.listComments))
 	mux.HandleFunc("POST /api/posts/{id}/comments", s.requireAuth(s.createComment))
+	mux.HandleFunc("POST /api/posts/{id}/share", s.requireAuth(s.sharePost))
 	mux.HandleFunc("PUT /api/comments/{id}", s.requireAuth(s.editComment))
 	mux.HandleFunc("DELETE /api/comments/{id}", s.requireAuth(s.deleteComment))
 	mux.HandleFunc("PUT /api/messages/{id}", s.requireAuth(s.editMessage))

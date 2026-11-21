@@ -602,7 +602,9 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeGroup deletes a room and returns its deletion and each member’s removal. The room's row stays with its name emptied, so the
-// rows that point at it stay valid. Its posts, comments and messages are deleted and their text is emptied. Their
+// rows that point at it stay valid. Its posts, comments and messages are deleted and their text is emptied. A share
+// whose message was in the room loses its comment too, with a comment_delete event, because that comment can be on a
+// post that has moved to another group. Their
 // reactions, and the room's memberships, notifications and read markers, are deleted, and so are their events in the
 // event log. The owner's
 // delete, a last member leaving and the removal of a room's only member all use it.
@@ -627,6 +629,10 @@ func removeGroup(ctx context.Context, qtx *store.Queries, id string, now int64) 
 	if err := qtx.DeleteGroupPosts(ctx, store.DeleteGroupPostsParams{DeletedAt: at, GroupID: id}); err != nil {
 		return nil, err
 	}
+	shared, err := removeShareComments(ctx, qtx, "", id, now)
+	if err != nil {
+		return nil, err
+	}
 	if err := qtx.DeleteGroupMessages(ctx, store.DeleteGroupMessagesParams{DeletedAt: at, GroupID: id}); err != nil {
 		return nil, err
 	}
@@ -643,7 +649,7 @@ func removeGroup(ctx context.Context, qtx *store.Queries, id string, now int64) 
 	for _, member := range members {
 		entries = append(entries, events.Entry{Kind: "membership_delete", Payload: map[string]string{"group_id": id, "user_id": member.ID}})
 	}
-	return entries, nil
+	return append(entries, shared...), nil
 }
 
 func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
