@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import type { Can } from '../api'
-import { mine, nobody, post, renderWithQuery, reportable, user } from '../test-utils'
+import { ROOT, comment, group, message, mine, nobody, post, renderWithQuery, reportable, user } from '../test-utils'
 
 /** A post's menu shows exactly the actions its can flags allow. The component makes no permission decisions. */
 vi.mock('../api', () => ({
@@ -13,6 +13,7 @@ vi.mock('../api', () => ({
   listMarkers: vi.fn(() => Promise.resolve({ markers: [] })),
   listMembers: vi.fn(() => Promise.resolve({ members: [] })),
   listUsers: vi.fn(() => Promise.resolve({ users: [] })),
+  sharePost: vi.fn(),
 }))
 
 afterEach(cleanup)
@@ -96,5 +97,70 @@ describe('Post menu', () => {
     fireEvent.click(screen.getByLabelText('Post options'))
     await screen.findByRole('menuitem', { name: 'Follow discussion' })
     expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Follow discussion', 'Report', 'Delete'])
+  })
+})
+
+describe('Share in chat', () => {
+  async function shareable(shareIn: string[], disabled = false) {
+    const { listGroups } = await import('../api')
+    vi.mocked(listGroups).mockResolvedValue({
+      groups: [group(ROOT, 'member'), group('knit', 'member', { name: 'Knitting', visibility: 'open' })],
+    })
+    const { Post } = await import('./Post')
+    renderWithQuery(
+      <Post
+        post={post('p1', user('kit'), { group_id: 'knit', share_in: shareIn })}
+        disabled={disabled}
+        onEdit={() => Promise.resolve()}
+        onDelete={() => Promise.resolve()}
+      />,
+    )
+  }
+
+  it('offers the chats the server names, in its order, and confirms a share with a link to the message', async () => {
+    const { sharePost } = await import('../api')
+    let done: (v: Awaited<ReturnType<typeof sharePost>>) => void = () => {}
+    vi.mocked(sharePost).mockReturnValue(new Promise((resolve) => (done = resolve)))
+    await shareable([ROOT, 'knit'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Share in chat' }))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items).toEqual([
+      screen.getByRole('menuitem', { name: 'Share in Home chat' }),
+      screen.getByRole('menuitem', { name: 'Share in Knitting chat' }),
+    ])
+    fireEvent.click(items[1])
+    // While the request runs, the control says so and cannot start a second share.
+    const pending = screen.getByRole('button', { name: 'Sharing…' })
+    expect(pending.hasAttribute('disabled')).toBe(true)
+    done({
+      message: message('m9', user('kit'), { group_id: 'knit', share: { post_id: 'p1' } }),
+      comment: comment('c9', 'p1', user('kit'), { share: { message_id: 'm9', group_id: 'knit' } }),
+    })
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('Shared in Knitting chat')
+    expect(screen.getByRole('link', { name: 'View chat' }).getAttribute('href')).toBe('/r/knit?message=m9')
+    expect(sharePost).toHaveBeenCalledOnce()
+    expect(sharePost).toHaveBeenCalledWith('p1', 'knit')
+  })
+
+  it("shows the server's reason when a share fails", async () => {
+    const { sharePost } = await import('../api')
+    vi.mocked(sharePost).mockRejectedValue(new Error('This post cannot be shared in that chat'))
+    await shareable([ROOT])
+    fireEvent.click(await screen.findByRole('button', { name: 'Share in chat' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Share in Home chat' }))
+    await screen.findByText('This post cannot be shared in that chat')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('has no share control for a post with no chat to share in', async () => {
+    await shareable([])
+    await screen.findByRole('button', { name: 'Show comments' })
+    expect(screen.queryByRole('button', { name: 'Share in chat' })).toBeNull()
+  })
+
+  it('disables the share control while offline', async () => {
+    await shareable([ROOT], true)
+    expect((await screen.findByRole('button', { name: 'Share in chat' })).hasAttribute('disabled')).toBe(true)
   })
 })

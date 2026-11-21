@@ -144,12 +144,13 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
              FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
-       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
+       shc.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
 LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN comments shc ON shc.id = sh.comment_id
 LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.id = ?1 AND m.deleted_at IS NULL
 `
@@ -276,12 +277,13 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
              FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
-       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
+       shc.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
 LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN comments shc ON shc.id = sh.comment_id
 LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.group_id = ?1 AND m.deleted_at IS NULL AND m.created_at <= ?2
   AND (m.created_at < ?2 OR m.id < ?3)
@@ -383,12 +385,13 @@ SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
        CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
              FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions,
-       sh.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
+       shc.post_id AS share_post_id, CAST(rs.message_id IS NOT NULL AS INTEGER) AS reply_shared
 FROM messages m JOIN users u ON u.id = m.author_id
 LEFT JOIN messages r ON r.id = m.reply_to
 LEFT JOIN users ru ON ru.id = r.author_id
 LEFT JOIN users su ON su.id = m.subject_id
 LEFT JOIN shares sh ON sh.message_id = m.id
+LEFT JOIN comments shc ON shc.id = sh.comment_id
 LEFT JOIN shares rs ON rs.message_id = m.reply_to
 WHERE m.group_id = ?1 AND m.deleted_at IS NULL AND m.created_at >= ?2
   AND (m.created_at > ?2 OR m.id >= ?3)

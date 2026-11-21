@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -60,9 +59,10 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(allowed, in.GroupID) {
 			return nil, nil, http.StatusForbidden, errors.New("This post cannot be shared in that chat")
 		}
-		dest, err := qtx.GetGroup(ctx, in.GroupID)
-		if err != nil {
-			return nil, nil, http.StatusInternalServerError, err
+		// The destination is Home or the post's own room, which are already read.
+		dest := home
+		if in.GroupID == source.ID {
+			dest = source
 		}
 		destActor, err := actorIn(ctx, qtx, author, dest.ID)
 		if err != nil {
@@ -78,7 +78,7 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 		if err := qtx.CreateComment(ctx, store.CreateCommentParams{ID: commentID.String(), PostID: postID, AuthorID: author.ID, CreatedAt: now}); err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
-		if err := qtx.CreateShare(ctx, store.CreateShareParams{MessageID: messageID.String(), CommentID: commentID.String(), PostID: postID}); err != nil {
+		if err := qtx.CreateShare(ctx, store.CreateShareParams{MessageID: messageID.String(), CommentID: commentID.String()}); err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
 		messageRow, err := qtx.GetMessage(ctx, messageID.String())
@@ -100,14 +100,12 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// removeShareComments deletes the live comments of the shares whose messages are being deleted: one message, or
-// every message in a group. Pass one of messageID and groupID. A comment may be on a post in another group. It returns
+// removeShareComments deletes the live comments of the shares whose messages are being deleted: the share of one
+// message, or the shares of every message in a group, as `which` names. Deleting a message deletes its share's
+// comment, so the comment never links to a deleted message. A comment may be on a post in another group. It returns
 // their comment_delete events.
-func removeShareComments(ctx context.Context, qtx *store.Queries, messageID, groupID string, now int64) ([]events.Entry, error) {
-	rows, err := qtx.ListLiveShareComments(ctx, store.ListLiveShareCommentsParams{
-		MessageID: sql.NullString{String: messageID, Valid: messageID != ""},
-		GroupID:   sql.NullString{String: groupID, Valid: groupID != ""},
-	})
+func removeShareComments(ctx context.Context, qtx *store.Queries, which store.ListLiveShareCommentsParams, now int64) ([]events.Entry, error) {
+	rows, err := qtx.ListLiveShareComments(ctx, which)
 	if err != nil {
 		return nil, err
 	}

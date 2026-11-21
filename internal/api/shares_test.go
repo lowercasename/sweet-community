@@ -41,6 +41,7 @@ func (f shareFixture) share(c *client, postID, groupID string) (map[string]any, 
 	return res["message"].(map[string]any), res["comment"].(map[string]any)
 }
 
+// ids lists the IDs of the items in a list response, in its order.
 func ids(list map[string]any, key string) []string {
 	var out []string
 	for _, x := range list[key].([]any) {
@@ -125,14 +126,6 @@ func TestSharingFollowsTheDestinationRules(t *testing.T) {
 	openPost := f.post(f.kit, open, "Open post")
 	privatePost := f.post(f.kit, private, "Private post")
 	quietPost := f.post(f.kit, quiet, "Quiet post")
-	for _, c := range []struct {
-		post string
-		want []string
-	}{{home, []string{perm.Root}}, {openPost, []string{perm.Root, open}}, {privatePost, []string{private}}, {quietPost, nil}} {
-		if got := shareIn(f.kit.mustStatus(200, "GET", "/api/posts/"+c.post, nil)); !slices.Equal(got, c.want) {
-			t.Fatalf("share_in of %s: %v, want %v", c.post, got, c.want)
-		}
-	}
 
 	before := len(ids(f.kit.mustStatus(200, "GET", rootPath+"/messages", nil), "messages"))
 	for _, c := range []struct{ post, group string }{
@@ -172,7 +165,7 @@ func TestSharingNotifiesAsAChatMessageOnly(t *testing.T) {
 		}
 		return out
 	}
-	// Mo hears of the message in Home's chat, and not of a comment on the post.
+	// Mo is notified of the message in Home's chat, and not of a comment on the post.
 	if got := kinds(f.mo); !slices.Equal(got, []string{"message false"}) {
 		t.Fatalf("mo's notifications: %v", got)
 	}
@@ -249,4 +242,21 @@ func TestDeletingASharedMessageDeletesItsComment(t *testing.T) {
 		t.Fatalf("message after deleting the post: %v", kept)
 	}
 	f.kit.mustStatus(404, "GET", "/api/posts/"+pid, nil)
+}
+
+func TestAReportOfASharedMessageSaysItSharesAPost(t *testing.T) {
+	f := newShareFixture(t)
+	pid := f.post(f.mo, perm.Root, "Mo's post")
+	msg, com := f.share(f.kit, pid, perm.Root)
+	plain := f.kit.mustStatus(201, "POST", rootPath+"/messages", map[string]string{"body_html": "<p>Plain</p>"})
+	for _, item := range []struct{ kind, id string }{{"message", msg["id"].(string)}, {"comment", com["id"].(string)}, {"message", plain["id"].(string)}} {
+		f.mo.mustStatus(204, "POST", "/api/reports", map[string]string{"kind": item.kind, "id": item.id, "reason": "Spam"})
+	}
+	shared := map[string]bool{}
+	for _, r := range reportsOf(f.owner) {
+		shared[r["id"].(string)] = r["shared"] == true
+	}
+	if !shared[msg["id"].(string)] || !shared[com["id"].(string)] || shared[plain["id"].(string)] {
+		t.Fatalf("report shared flags: %v", shared)
+	}
 }

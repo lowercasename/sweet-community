@@ -9,6 +9,13 @@ interface PostPageProps {
   postId: string
   groups: Group[]
   onGo: (path: string) => void
+  /**
+   * Set when the post is open in a group's posts pane, beside the group's chat. The page then has a Back to posts
+   * button that calls it, and deleting the post calls it too.
+   */
+  onBack?: () => void
+  /** Which side of a Split the page is on. */
+  side?: 'left' | 'right' | 'full'
 }
 
 /**
@@ -18,11 +25,12 @@ interface PostPageProps {
  * Notifications link to this page. A deleted post and a post in a group the
  * user is not in are both shown as not found.
  */
-export function PostPage({ postId, groups, onGo }: PostPageProps) {
+export function PostPage({ postId, groups, onGo, onBack, side }: PostPageProps) {
   const { post, loading, error } = usePost(postId)
-  if (post) return <Loaded post={post} groups={groups} onGo={onGo} />
+  if (post) return <Loaded post={post} groups={groups} onGo={onGo} onBack={onBack} side={side} />
   return (
-    <Pane>
+    <Pane side={side}>
+      {onBack && <BackToPosts onBack={onBack} />}
       <ScrollArea>
         <Measure>
           <Card>
@@ -31,11 +39,13 @@ export function PostPage({ postId, groups, onGo }: PostPageProps) {
             ) : (
               <Stack gap={2}>
                 <Text variant="secondary">This post has been deleted, or it is in a room you are not a member of.</Text>
-                <Row>
-                  <Button variant="secondary" onClick={() => onGo('/')}>
-                    Home
-                  </Button>
-                </Row>
+                {!onBack && (
+                  <Row>
+                    <Button variant="secondary" onClick={() => onGo('/')}>
+                      Home
+                    </Button>
+                  </Row>
+                )}
               </Stack>
             )}
           </Card>
@@ -45,7 +55,30 @@ export function PostPage({ postId, groups, onGo }: PostPageProps) {
   )
 }
 
-function Loaded({ post, groups, onGo }: { post: PostData; groups: Group[]; onGo: (path: string) => void }) {
+/** The row at the top of a post open beside a chat, which returns the posts pane to the feed. */
+function BackToPosts({ onBack }: { onBack: () => void }) {
+  return (
+    <Row>
+      <Button variant="ghost" icon="back" onClick={onBack}>
+        Back to posts
+      </Button>
+    </Row>
+  )
+}
+
+function Loaded({
+  post,
+  groups,
+  onGo,
+  onBack,
+  side,
+}: {
+  post: PostData
+  groups: Group[]
+  onGo: (path: string) => void
+  onBack?: () => void
+  side?: PostPageProps['side']
+}) {
   const status = useStreamStatus()
   const actions = usePostActions(post.group_id)
   const root = groups.find((g) => g.kind === 'root')
@@ -54,7 +87,8 @@ function Loaded({ post, groups, onGo }: { post: PostData; groups: Group[]; onGo:
   const place = room && room.kind !== 'root' ? { id: room.id, name: room.name, picture: room.picture } : undefined
   return (
     <>
-      <Pane>
+      <Pane side={side}>
+        {onBack && <BackToPosts onBack={onBack} />}
         <ScrollArea>
           <Measure>
             <Post
@@ -66,7 +100,8 @@ function Loaded({ post, groups, onGo }: { post: PostData; groups: Group[]; onGo:
               onEdit={(html, destination) => actions.edit(post.id, html, destination)}
               onDelete={async () => {
                 await actions.remove(post.id)
-                onGo(back)
+                if (onBack) onBack()
+                else onGo(back)
               }}
             />
           </Measure>

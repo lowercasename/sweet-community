@@ -17,6 +17,7 @@ vi.mock('../api', () => ({
   deleteComment: vi.fn(() => Promise.resolve()),
   listMembers: vi.fn(() => Promise.resolve({ members: [] })),
   listUsers: vi.fn(() => Promise.resolve({ users: [] })),
+  listGroups: vi.fn(() => Promise.resolve({ groups: [] })),
   getMe: vi.fn(() => Promise.resolve({ id: 'kit', username: 'kit', picture: null })),
 }))
 
@@ -95,5 +96,38 @@ describe('CommentThread', () => {
     const shown = screen.getAllByText(/says hi/).map((e) => e.textContent)
     expect(shown).toEqual(['c-a says hi', 'c-z says hi'])
     expect(screen.queryByRole('button', { name: 'Load earlier comments' })).toBeNull()
+  })
+})
+
+describe('CommentThread share comments', () => {
+  it('links a share comment to its chat message, named after the chat as it is called now', async () => {
+    const { getComments, listGroups } = await import('../api')
+    const { group } = await import('../test-utils')
+    vi.mocked(listGroups).mockResolvedValue({
+      groups: [group(ROOT, 'member'), group('knit', 'member', { name: 'Knitting' })],
+    })
+    vi.mocked(getComments).mockResolvedValue({
+      comments: [
+        comment('c1', 'p1', kit, {
+          body_html: '',
+          body_text: '',
+          share: { message_id: 'm1', group_id: ROOT },
+          can: mine,
+        }),
+        comment('c2', 'p1', kit, {
+          body_html: '',
+          body_text: '',
+          share: { message_id: 'm2', group_id: 'knit' },
+          can: mine,
+        }),
+      ],
+      next_before: null,
+    })
+    const { CommentThread } = await import('./CommentThread')
+    renderWithQuery(<CommentThread postAt={1} postId="p1" groupId={ROOT} replyTo="kit" disabled={false} />)
+    const home = await screen.findByRole('link', { name: 'Home chat' })
+    expect(home.getAttribute('href')).toBe('/?message=m1')
+    expect(home.closest('p')?.textContent).toBe('Shared in Home chat.')
+    expect((await screen.findByRole('link', { name: 'Knitting chat' })).getAttribute('href')).toBe('/r/knit?message=m2')
   })
 })

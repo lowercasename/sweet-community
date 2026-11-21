@@ -2,6 +2,8 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, type Message as MessageData } from '../api'
 import { useGroups, useMessageActions, useMessages } from '../data/hooks'
 import { chatStream } from '../data/notifications'
+import { ROOT_ID } from '../data/keys'
+import { postBesideChatPath, postPath } from '../routes'
 import { useReadProgress } from '../hooks/useReadProgress'
 import { useStreamStatus } from '../hooks/StreamContext'
 import { Alert, Bar, Button, Card, DayDivider, Pane, ReplyStrip, Row, ScrollArea, Stack } from '../ui'
@@ -54,8 +56,12 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
   const { messages, loading, error, hasEarlier, loadEarlier, hasNewer, loadingNewer, loadNewer, show } =
     useMessages(groupId)
   const { send: sendMessage, remove } = useMessageActions(groupId)
+  const chatGroup = useGroups().groups.find((g) => g.id === groupId)
   // In a conversation, the report dialog says that moderators will see the reported message.
-  const conversation = useGroups().groups.find((g) => g.id === groupId)?.kind === 'dm'
+  const conversation = chatGroup?.kind === 'dm'
+  // A shared post opens in this group's posts pane, beside the chat. A group with no posts pane opens the post's page.
+  const postHref = (postId: string) =>
+    chatGroup?.mode === 'both' ? postBesideChatPath(groupId, postId, ROOT_ID) : postPath(postId)
 
   // A message a clicked quote names. It is set only when the message is not loaded yet.
   const [seeking, setSeeking] = useState<string | null>(null)
@@ -111,7 +117,16 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
       el.scrollTop = stickRef.current ? el.scrollHeight : topRef.current
     })
     ro.observe(el)
-    return () => ro.disconnect()
+    // The list grows after it is drawn when an image, a preview card or a shared post loads. A view that follows new
+    // messages stays at the bottom. Any other view is left where it is, and the browser keeps its place.
+    const grown = new ResizeObserver(() => {
+      if (el.clientHeight > 0 && stickRef.current) el.scrollTop = el.scrollHeight
+    })
+    if (el.firstElementChild) grown.observe(el.firstElementChild)
+    return () => {
+      ro.disconnect()
+      grown.disconnect()
+    }
   }, [])
 
   const earlier = async () => {
@@ -247,6 +262,7 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
                     onJump={quoted}
                     highlight={highlight}
                     conversation={conversation}
+                    postHref={postHref}
                   />
                 ) : (
                   <ChatLine line={run[0]} />
@@ -292,6 +308,7 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
                   <ReplyStrip
                     author={replying?.author.username}
                     text={replying?.body_text}
+                    shared={replying?.share != null}
                     onCancel={() => setReplyId(null)}
                   />
                 )

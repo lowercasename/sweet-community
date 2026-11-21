@@ -92,15 +92,6 @@ func TestPaginationIncludesEveryItemWithEqualTimestamps(t *testing.T) {
 	}
 }
 
-// messageIDs lists the IDs on a message page, newest first.
-func messageIDs(page map[string]any) []string {
-	var ids []string
-	for _, m := range page["messages"].([]any) {
-		ids = append(ids, m.(map[string]any)["id"].(string))
-	}
-	return ids
-}
-
 func TestMessagesAroundAMessageReachEveryMessageInBothDirections(t *testing.T) {
 	_, owner, srv := newTestServerWith(t)
 	uid := owner.mustStatus(200, "GET", "/api/me", nil)["id"].(string)
@@ -119,7 +110,7 @@ func TestMessagesAroundAMessageReachEveryMessageInBothDirections(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/limit%d", target, limit), func(t *testing.T) {
 				q := fmt.Sprintf("%s/messages?limit=%d", rootPath, limit)
 				page := owner.mustStatus(200, "GET", q+"&around="+target, nil)
-				got := messageIDs(page)
+				got := ids(page, "messages")
 				if !slices.Contains(got, target) || len(got) > max(limit, 2) {
 					t.Fatalf("page around %s: %v", target, got)
 				}
@@ -130,7 +121,7 @@ func TestMessagesAroundAMessageReachEveryMessageInBothDirections(t *testing.T) {
 				}
 				for cursor := page["next_after"]; cursor != nil; {
 					newer := owner.mustStatus(200, "GET", q+"&from="+url.QueryEscape(fmt.Sprint(cursor)), nil)
-					for _, id := range messageIDs(newer) {
+					for _, id := range ids(newer, "messages") {
 						seen[id] = true
 					}
 					if newer["next_before"] == nil {
@@ -140,7 +131,7 @@ func TestMessagesAroundAMessageReachEveryMessageInBothDirections(t *testing.T) {
 				}
 				for cursor := page["next_before"]; cursor != nil; {
 					older := owner.mustStatus(200, "GET", q+"&before="+url.QueryEscape(fmt.Sprint(cursor)), nil)
-					for _, id := range messageIDs(older) {
+					for _, id := range ids(older, "messages") {
 						seen[id] = true
 					}
 					cursor = older["next_before"]

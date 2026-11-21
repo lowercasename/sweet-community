@@ -45,7 +45,7 @@ func wirePost(row store.GetPostRow) Post {
 		EditedAt:        nullInt(row.EditedAt),
 		CommentCount:    row.CommentCount,
 		Reactions:       reactionsOf(row.Reactions),
-		ShareIn:         append([]string{}, perm.ShareDestinations(perm.Group{Kind: row.GroupKind, Visibility: row.GroupVisibility, Mode: row.GroupMode}, row.GroupID, row.HomeMode)...),
+		ShareIn:         perm.ShareDestinations(perm.Group{Kind: row.GroupKind, Visibility: row.GroupVisibility, Mode: row.GroupMode}, row.GroupID, row.HomeMode),
 	}
 }
 
@@ -184,17 +184,19 @@ func lastAt(v any) *int64 {
 // moderators receive it. BodyHTML is the copy kept by the item's first open report. Deleted says the item has been
 // deleted since. Can.Open is personalised by forViewer.
 type Report struct {
-	Kind      string     `json:"kind"`
-	ID        string     `json:"id"`
-	GroupID   string     `json:"group_id"`
-	GroupKind string     `json:"group_kind"`
-	GroupName string     `json:"group_name"`
-	PostID    *string    `json:"post_id"`
-	Author    User       `json:"author"`
-	BodyHTML  string     `json:"body_html"`
-	Deleted   bool       `json:"deleted"`
-	Reports   []ReportBy `json:"reports"`
-	Can       ReportCan  `json:"can"`
+	Kind      string  `json:"kind"`
+	ID        string  `json:"id"`
+	GroupID   string  `json:"group_id"`
+	GroupKind string  `json:"group_kind"`
+	GroupName string  `json:"group_name"`
+	PostID    *string `json:"post_id"`
+	Author    User    `json:"author"`
+	BodyHTML  string  `json:"body_html"`
+	Deleted   bool    `json:"deleted"`
+	// Shared is true for a share's message or comment. Neither has a body, so the client says what it is.
+	Shared  bool       `json:"shared"`
+	Reports []ReportBy `json:"reports"`
+	Can     ReportCan  `json:"can"`
 }
 
 // ReportBy is one member's report of an item.
@@ -230,7 +232,7 @@ func wireReports(rows []store.ListOpenReportsRow) []Report {
 			out = append(out, Report{
 				Kind: row.Kind, ID: row.SubjectID, GroupID: row.GroupID, GroupKind: row.GroupKind, GroupName: row.GroupName,
 				PostID: nullStr(row.PostID), Author: wireUser(row.AuthorID, row.AuthorUsername, row.AuthorPictureID),
-				BodyHTML: row.BodyHtml, Deleted: row.Deleted != 0,
+				BodyHTML: row.BodyHtml, Deleted: row.Deleted != 0, Shared: row.Shared != 0,
 			})
 		}
 		out[i].Reports = append(out[i].Reports, ReportBy{

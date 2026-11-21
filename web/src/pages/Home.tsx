@@ -314,6 +314,8 @@ export function Home({ me, onSignOut }: HomeProps) {
             hidden={!viewing}
             focusMessage={viewing ? focusMessage : null}
             onFocused={() => navigate(location, { replace: true })}
+            openPost={viewing ? search.get('post') : null}
+            onClosePost={() => navigate(groupPath(current.id, root?.id))}
           />
         )}
         {/* The welcome dialog and the tour. Settings asks for it with ?welcome. */}

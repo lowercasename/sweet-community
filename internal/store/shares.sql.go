@@ -12,18 +12,17 @@ import (
 
 const createShare = `-- name: CreateShare :exec
 
-INSERT INTO shares (message_id, comment_id, post_id) VALUES (?1, ?2, ?3)
+INSERT INTO shares (message_id, comment_id) VALUES (?1, ?2)
 `
 
 type CreateShareParams struct {
 	MessageID string
 	CommentID string
-	PostID    string
 }
 
-// Shares link a post, the chat message that shows it and the comment that links back to the message (migration 023).
+// Shares link the chat message that shows a post and the comment on the post that links back to it (migration 023).
 func (q *Queries) CreateShare(ctx context.Context, arg CreateShareParams) error {
-	_, err := q.db.ExecContext(ctx, createShare, arg.MessageID, arg.CommentID, arg.PostID)
+	_, err := q.db.ExecContext(ctx, createShare, arg.MessageID, arg.CommentID)
 	return err
 }
 
@@ -44,8 +43,8 @@ type ListLiveShareCommentsRow struct {
 	GroupID string
 }
 
-// The live comments of the shares whose messages are in a group, or whose message is one message. A message's
-// deletion deletes these comments. The comment may be on a post in another group.
+// The live comments of the shares whose messages are in a group, or whose message is one message. A comment may be on
+// a post in another group.
 func (q *Queries) ListLiveShareComments(ctx context.Context, arg ListLiveShareCommentsParams) ([]ListLiveShareCommentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLiveShareComments, arg.GroupID, arg.MessageID)
 	if err != nil {

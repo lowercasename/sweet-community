@@ -134,7 +134,8 @@ SELECT r.id, r.kind, r.subject_id, r.group_id, r.post_id, r.body_html, r.reason,
          WHEN r.kind = 'comment' THEN NOT EXISTS (SELECT 1 FROM comments c JOIN posts p ON p.id = c.post_id
                                                   WHERE c.id = r.subject_id AND c.deleted_at IS NULL AND p.deleted_at IS NULL)
          ELSE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.subject_id AND m.deleted_at IS NULL)
-       END AS INTEGER) AS deleted
+       END AS INTEGER) AS deleted,
+       CAST(EXISTS (SELECT 1 FROM shares s WHERE s.message_id = r.subject_id OR s.comment_id = r.subject_id) AS INTEGER) AS shared
 FROM reports r
 JOIN users au ON au.id = r.author_id
 JOIN groups g ON g.id = r.group_id
@@ -163,10 +164,12 @@ type ListOpenReportsRow struct {
 	GroupKind       string
 	GroupName       string
 	Deleted         int64
+	Shared          int64
 }
 
-// The open reports, oldest first, with the item's author and group, and whether the item has been
-// deleted since. With a kind and subject_id, only the reports of that item. The handler groups the rows by item.
+// The open reports, oldest first, with the item's author and group, whether the item has been deleted since, and
+// whether it is a share's message or comment, which have no body. With a kind and subject_id, only the reports of that
+// item. The handler groups the rows by item.
 func (q *Queries) ListOpenReports(ctx context.Context, arg ListOpenReportsParams) ([]ListOpenReportsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOpenReports, arg.SubjectID, arg.Kind)
 	if err != nil {
@@ -191,6 +194,7 @@ func (q *Queries) ListOpenReports(ctx context.Context, arg ListOpenReportsParams
 			&i.GroupKind,
 			&i.GroupName,
 			&i.Deleted,
+			&i.Shared,
 		); err != nil {
 			return nil, err
 		}

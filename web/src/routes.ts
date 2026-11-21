@@ -9,9 +9,17 @@ export function groupPath(id: string, rootId?: string): string {
   return id === rootId ? '/' : `/r/${encodeURIComponent(id)}`
 }
 
-/** A group's chat, opened at one message. The chat loads earlier pages until the message is shown. */
+/** A group's chat, opened at one message. If the message is not loaded, the chat loads the page around it. */
 export function messagePath(groupId: string, messageId: string, rootId?: string): string {
   return `${groupPath(groupId, rootId)}?message=${encodeURIComponent(messageId)}`
+}
+
+/**
+ * A group's view with a post open in its posts pane, beside the group's chat. A post shared in the chat opens here, so
+ * the chat stays where it is.
+ */
+export function postBesideChatPath(groupId: string, postId: string, rootId?: string): string {
+  return `${groupPath(groupId, rootId)}?post=${encodeURIComponent(postId)}`
 }
 
 export const BROWSE_ROOMS = '/rooms'

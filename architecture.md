@@ -134,11 +134,23 @@ A message uses part of the same schema and passes the same policy. Chat history 
 - A reply quotes the original and stays in the flat list. Threads were rejected, because they would make a chat into a second feed.
 - The author or the group's staff may delete a message. Only the author can edit it, with no time limit, while they still belong to the group. The shared editor opens inline with Save and Cancel. An edit updates live without changing the message's position, reactions or notifications. There is no version history. (Raphael, 2026-11-17. Authors need to correct their messages.)
 - A reply keeps the text it quoted even if the original message is edited. Deleting the original clears its quoted text from replies.
-- Notifications, reports and device notifications link to a chat message, and a reply's quote leads to the message it quotes. Each opens the chat at that message. If the message is not loaded, the chat loads the messages around it in one request, however far back it is. The chat then shows that part of the history, with Load earlier above it and Load newer and Go to latest below it. New messages are not added below that part, because the messages between it and the newest are not loaded. Sending a message, Go to latest or coming back to the chat from another room or conversation returns to the newest messages. A link to a message that was deleted or is not in the chat says so above the editor. Loading earlier pages one at a time until the message appeared needed one request per page, and was unusable a few thousand messages back.
+- Notifications, reports, device notifications and the comment that records a share link to a chat message, and a reply's quote leads to the message it quotes. Each opens the chat at that message. If the message is not loaded, the chat loads the messages around it in one request, however far back it is. The chat then shows that part of the history, with Load earlier above it and Load newer and Go to latest below it. New messages are not added below that part, because the messages between it and the newest are not loaded. Sending a message, Go to latest or coming back to the chat from another room or conversation returns to the newest messages. A link to a message that was deleted or is not in the chat says so above the editor. Loading earlier pages one at a time until the message appeared needed one request per page, and was unusable a few thousand messages back.
 - The chat shows a line when someone joins the community or is added to a room. A line is stored as a message, so it keeps its order. Notifying a whole room of each addition was rejected, because a room of twenty would get twenty notifications.
 - Consecutive messages from one person share a name and picture when the gap between messages is at most fifteen minutes. A different speaker, a membership notice or a new calendar day starts a new group. This keeps short pauses from repeating the same header.
 - Calendar days are separated by quiet date dividers with text between thin lines. These are distinct from membership notices. A message group shows its first message’s time beside the author, without a time on every message.
 - There is no offline posting. When the device is offline, the bar at the top of the view shows an Offline badge and sending is disabled. Connecting and reconnecting show nothing. A failed send keeps its text.
+
+### Sharing a post in chat
+
+A post's Share in chat action puts the post into a chat, so people can talk about it there without copying the discussion into its comments.
+
+- The chats offered depend only on the post's room, wherever the post is shown. A Home post can go to Home chat. An open-room post can go to Home chat, then its own room's chat. A private-room post can go only to its own room's chat. A chat that is turned off is not offered. Other rooms and conversations are never offered. The server checks the same rule for every share, so an out-of-date menu cannot share into a chat that has since been turned off.
+- Choosing a chat shares the post at once, with no note and no step to confirm it, so sharing takes one choice. The view stays where it is. A notice names the chat and links to the new message. Sharing the same post again makes a new share. If the response to a share is lost, the share is not sent again automatically, so it is not made twice.
+- A share is one chat message and one comment on the post, written together. If either cannot be written, neither is. The comment says "Shared in" and the chat's current name, and links to the message.
+- The message shows the post as it is now, not a copy. An edit shows in the message, and a deleted post leaves a note that it is unavailable. The message shows the post's author, the start of the post in its own layout and order, and "View post". The start is cut at a fixed height, so an image can be cut part way, and it fades only when the post continues. The whole card opens the post, and nothing inside it can be clicked or focused. Reading the card does not mark the post's comments as read.
+- Opening a shared post shows it in the posts pane beside the chat, so the chat stays where it is. On a phone the view switches to Posts. A chat with no posts pane opens the post's own page.
+- Neither the message nor the comment can be edited, because neither has text. Deleting the message deletes its comment, however it is deleted: with its delete button, through a report, by removing its author or by deleting its room. The comment can be deleted on its own, and the message stays. Other comments and other shares are not affected. A report of either says what it is.
+- The message notifies the chat as any message does. The comment notifies nobody, because one action does not notify twice. It does not make the sharer follow the post. It counts as a comment for the comment count and the unread dot.
 
 ## Reactions
 
@@ -508,6 +520,8 @@ These decisions came from a security audit (2026-11-08).
 
 - **Sending GIFs in chat.** Choosing a GIF now sends it directly so a quick reply takes one tap. Previously every editor added it to the draft.
 
+- **Share in chat (2026-11-21).** A post can be shared in Home chat or in its own room's chat. This ends the deferral of 2026-11-17. The deferral described a link in chat. The chat now shows the start of the post, read from the post as it is now, so no copy outlasts an edit or a deletion. The Sharing a post in chat section holds the rules.
+
 - **Link preview players (2026-11-19).** A link preview card for a page that gives a player has a play button, and the player loads in a frame only when it is pressed. This ends the deferral of 2026-11-10. Any page that names a player gets one, with no list of sites, so that PeerTube and other software on any domain work and no vendor needs its own rule. The Embeds section holds the rules and the remaining risk.
 
 - **New room default (Raphael, 2026-11-18).** New open and private rooms default to posts only instead of posts and chat. Organising posts should not create another chat unless the creator chooses one. Share in chat will offer Home first to encourage shared conversation.
@@ -586,8 +600,6 @@ These decisions came from a security audit (2026-11-08).
 - **Smaller stored sizes for avatars and room pictures**. A community is small, so the full image is fetched once and cached.
 
 ### Deferred
-
-- **Share in chat (Raphael, 2026-11-17).** Sharing a post will place a link in chat and add a comment linking back to that chat message. The menu will offer Home chat first, then the post’s own room chat. Only enabled chats are offered. Private posts can be shared only in their own room. Home posts have only the Home option. This lets people discuss a post in chat without copying the whole discussion into its comments.
 
 - A store app waits until store presence matters.
 - Self-serve community creation waits until there are more communities than one person can track.

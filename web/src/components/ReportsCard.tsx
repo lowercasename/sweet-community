@@ -87,7 +87,15 @@ function ReportEntry({ report, first }: { report: Report; first: boolean }) {
             </Text>
           </Row>
           <Inset>
-            <Body html={report.body_html} />
+            {report.shared ? (
+              <Text variant="secondary">
+                {report.kind === 'message'
+                  ? 'A message that shares a post'
+                  : 'A comment that says the post was shared in a chat'}
+              </Text>
+            ) : (
+              <Body html={report.body_html} />
+            )}
           </Inset>
           {report.deleted && <Text variant="small">{`The ${noun} has since been deleted.`}</Text>}
         </Stack>

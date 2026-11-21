@@ -10,6 +10,11 @@ interface BodyProps {
   size?: 'body' | 'small'
   /** Chat uses smaller images and galleries without narrowing its text. */
   chat?: boolean
+  /**
+   * Draws the body as an excerpt inside a card that is one link. Mentions, links, images and preview cards are drawn
+   * as usual, and the browser keeps them from being clicked or focused, so a preview card does not load its player.
+   */
+  excerpt?: boolean
 }
 
 /** The body image an event happened on. prepareImages makes each body image that is not inside a link a button. */
@@ -23,7 +28,7 @@ const imageOf = (target: EventTarget) => (target as HTMLElement).closest?.<HTMLI
  * a card with the server's preview, or stays a plain link when there is none.
  * An image opens alone, full screen, on a click, on Enter or on Space.
  */
-export function Body({ html, size, chat }: BodyProps) {
+export function Body({ html, size, chat, excerpt = false }: BodyProps) {
   const { data: users } = useUsers()
   const [, navigate] = useLocation()
   const names = useMemo(() => new Map([...(users?.values() ?? [])].map((u) => [u.id, u.username])), [users])
@@ -54,7 +59,15 @@ export function Body({ html, size, chat }: BodyProps) {
   }
   return (
     <>
-      <HtmlContent html={decorated} size={size} chat={chat} onClick={onClick} onKeyDown={onKeyDown} embed={drawCard} />
+      <HtmlContent
+        html={decorated}
+        size={size}
+        chat={chat}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        embed={drawCard}
+        inert={excerpt}
+      />
       <Lightbox
         image={shown}
         onClose={() => setShown(null)}

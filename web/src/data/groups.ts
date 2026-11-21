@@ -21,6 +21,14 @@ export const roomsOf = (groups: Group[]) =>
     .filter((g) => g.kind === 'group')
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
 
+/** A group as a destination in a menu: Home with the house icon, or a room with its picture. */
+const destinationOf = (g: Group) => ({
+  id: g.id,
+  name: g.kind === 'root' ? 'Home' : g.name,
+  picture: g.picture,
+  icon: g.kind === 'root' ? ('home' as const) : undefined,
+})
+
 /** Offer rooms with posts enabled. An existing post can stay in its current room. */
 export const postDestinations = (groups: Group[], currentGroupId?: string) =>
   groups
@@ -29,12 +37,14 @@ export const postDestinations = (groups: Group[], currentGroupId?: string) =>
         (g.kind === 'root' || (g.kind === 'group' && g.visibility === 'open')) &&
         (g.mode !== 'chat' || g.id === currentGroupId),
     )
-    .map((g) => ({
-      id: g.id,
-      name: g.kind === 'root' ? 'Home' : g.name,
-      picture: g.picture,
-      icon: g.kind === 'root' ? ('home' as const) : undefined,
-    }))
+    .map(destinationOf)
+
+/** The chats a post can be shared in, in the server's order (Post.share_in), as destinations. */
+export const chatDestinations = (groups: Group[], ids: string[]) =>
+  ids.flatMap((id) => {
+    const g = groups.find((x) => x.id === id)
+    return g ? [destinationOf(g)] : []
+  })
 
 /** Rooms added to navigation, in the same order on desktop and phone. */
 export function sidebarRooms(groups: Group[], sidebar: RoomSidebar[] = []) {

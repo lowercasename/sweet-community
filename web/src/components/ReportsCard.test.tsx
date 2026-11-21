@@ -62,6 +62,15 @@ describe('ReportsCard', () => {
     ).toEqual(['Open', 'Message author', 'Dismiss report', 'Delete post'])
   })
 
+  it("says what a share's message or comment is, because neither has a body", async () => {
+    await draw([
+      report('message', 'm1', { body_html: '', shared: true }),
+      report('comment', 'c1', { body_html: '', shared: true }),
+    ])
+    expect(await screen.findByText('A message that shares a post')).toBeTruthy()
+    expect(screen.getByText('A comment that says the post was shared in a chat')).toBeTruthy()
+  })
+
   it('opens a post, a comment on its post, and a chat message in its chat', async () => {
     await draw([
       report('post', 'p1'),

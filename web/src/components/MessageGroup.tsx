@@ -18,6 +18,7 @@ import {
   Text,
 } from '../ui'
 import { Body } from './Body'
+import { SharedPost } from './SharedPost'
 import { BodyEditor } from './BodyEditor'
 import { chatEditExtensions } from '../editor/extensions'
 import { PersonName } from './PersonName'
@@ -37,6 +38,8 @@ interface MessageGroupProps {
   highlight?: string | null
   /** True in a conversation. The report dialog then says that moderators will see the message. */
   conversation?: boolean
+  /** The path that opens a post that a message shares. */
+  postHref: (postId: string) => string
 }
 
 /**
@@ -51,6 +54,7 @@ export function MessageGroup({
   onJump,
   highlight,
   conversation = false,
+  postHref,
 }: MessageGroupProps) {
   const first = messages[0]
   const author = useAuthor(first.author)
@@ -157,6 +161,7 @@ export function MessageGroup({
                 author={m.reply_to.author?.username}
                 text={m.reply_to.text}
                 deleted={m.reply_to.deleted}
+                shared={m.reply_to.shared}
                 onClick={onJump ? () => onJump(m.reply_to!.id) : undefined}
               />
             )}
@@ -175,6 +180,8 @@ export function MessageGroup({
                 }}
                 onCancel={() => setEditing(null)}
               />
+            ) : m.share ? (
+              <SharedPost postId={m.share.post_id} href={postHref(m.share.post_id)} />
             ) : (
               <Body html={m.body_html} chat />
             )}

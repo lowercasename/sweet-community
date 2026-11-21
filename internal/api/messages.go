@@ -262,9 +262,9 @@ func (s *Server) deleteMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeMessage deletes a live message and empties its text. It returns the message_delete event, then the events of
-// the replies to it, then the deletion of the comment that records the message's share, if it shares a post. The
-// replies are logged again so that their quotes say the original is deleted and the log no longer holds its text. The
-// delete handler, a report's Delete action and the removal of a user all use it.
+// the replies to it, then those of removeShareComments. The replies are logged again so that their quotes say the
+// original is deleted and the log no longer holds its text. The delete handler, a report's Delete action and the
+// removal of a user all use it.
 func removeMessage(ctx context.Context, qtx *store.Queries, id, groupID string, now int64) ([]events.Entry, error) {
 	if err := qtx.DeleteMessage(ctx, store.DeleteMessageParams{DeletedAt: sql.NullInt64{Int64: now, Valid: true}, ID: id}); err != nil {
 		return nil, err
@@ -276,7 +276,7 @@ func removeMessage(ctx context.Context, qtx *store.Queries, id, groupID string, 
 	if err != nil {
 		return nil, err
 	}
-	shared, err := removeShareComments(ctx, qtx, id, "", now)
+	shared, err := removeShareComments(ctx, qtx, store.ListLiveShareCommentsParams{MessageID: sql.NullString{String: id, Valid: true}}, now)
 	if err != nil {
 		return nil, err
 	}

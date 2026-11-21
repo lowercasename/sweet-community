@@ -36,6 +36,7 @@ import {
   createGroup,
   createInvite,
   createMessage,
+  sharePost,
   createPost,
   deleteComment,
   deleteGroup,
@@ -279,6 +280,17 @@ export function useCommentActions(postId: string, groupId: string) {
       await deleteComment(id)
       applyEvent(qc, 'comment_delete', { id, post_id: postId, group_id: groupId })
     },
+  }
+}
+
+/** Shares a post in a chat, and puts the new message and the comment that links back to it in the cache. */
+export function useSharePost() {
+  const qc = useQueryClient()
+  return async (postId: string, groupId: string) => {
+    const { message, comment } = await sharePost(postId, groupId)
+    applyEvent(qc, 'message', message)
+    applyEvent(qc, 'comment', comment)
+    return message
   }
 }
 

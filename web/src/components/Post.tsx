@@ -1,16 +1,26 @@
 import { useState } from 'react'
 import type { Post as PostData } from '../api'
-import { useAuthor, useGroups, useMe, useMarkers, usePostNotificationPreference, usePostActions } from '../data/hooks'
-import { postDestinations } from '../data/groups'
+import {
+  useAuthor,
+  useGroups,
+  useMe,
+  useMarkers,
+  usePostNotificationPreference,
+  usePostActions,
+  useSharePost,
+} from '../data/hooks'
+import { chatDestinations, postDestinations } from '../data/groups'
+import { ROOT_ID } from '../data/keys'
 import { loadDraftDestination } from '../editor/drafts'
 import { hasUnread, postStream } from '../data/notifications'
 import { postExtensions } from '../editor/extensions'
-import { groupPath, postPath } from '../routes'
+import { groupPath, messagePath, postPath } from '../routes'
 import {
   Alert,
   Button,
   Card,
   ConfirmDialog,
+  DestinationMark,
   DestinationPicker,
   Link,
   PinLabel,
@@ -100,6 +110,25 @@ export function Post({ post, linked = true, expanded = false, place, disabled, o
   const toggleReaction = useToggleReaction()
   const react = async (emoji: string) => setReactionError(await toggleReaction('post', post.id, post.reactions, emoji))
   const [reporting, setReporting] = useState(false)
+  // Share in chat. The server names the chats in share_in. The confirmation links to the new message.
+  const share = useSharePost()
+  const shareChoices = chatDestinations(groups, post.share_in)
+  const [sharing, setSharing] = useState(false)
+  const [shareError, setShareError] = useState<string | null>(null)
+  const [shared, setShared] = useState<{ name: string; path: string } | null>(null)
+  const shareIn = async (chat: (typeof shareChoices)[number]) => {
+    setSharing(true)
+    setShareError(null)
+    setShared(null)
+    try {
+      const m = await share(post.id, chat.id)
+      setShared({ name: chat.name, path: messagePath(chat.id, m.id, ROOT_ID) })
+    } catch (e) {
+      setShareError(e instanceof Error ? e.message : 'Could not share the post')
+    } finally {
+      setSharing(false)
+    }
+  }
 
   const save = async (bodyHtml: string) => {
     if (!valid) throw new Error('Choose a room before saving')
@@ -270,8 +299,34 @@ export function Post({ post, linked = true, expanded = false, place, disabled, o
           />
           <Reactions reactions={post.reactions} disabled={disabled} onToggle={(emoji) => void react(emoji)} />
           <AddReaction disabled={disabled} onPick={(emoji) => void react(emoji)} />
+          {shareChoices.length > 0 && (
+            <Menu
+              trigger="button"
+              icon="forward"
+              label="Share in chat"
+              disabled={disabled || sharing}
+              items={shareChoices.map((chat) => ({
+                label: `Share in ${chat.name} chat`,
+                mark: <DestinationMark destination={chat} />,
+                onSelect: () => void shareIn(chat),
+              }))}
+            >
+              {sharing ? 'Sharing…' : 'Share in chat'}
+            </Menu>
+          )}
         </Row>
         {reactionError && <Alert tone="error">{reactionError}</Alert>}
+        {shareError && <Alert tone="error">{shareError}</Alert>}
+        {shared && (
+          <Alert>
+            <Row gap={2} align="center" justify="between" wrap="never">
+              <Text as="span" variant="small">
+                Shared in {shared.name} chat. <Link href={shared.path}>View chat</Link>
+              </Text>
+              <Button variant="ghost" icon="remove" label="Dismiss" compact onClick={() => setShared(null)} />
+            </Row>
+          </Alert>
+        )}
         {open && (
           <CommentThread
             postAt={post.created_at}

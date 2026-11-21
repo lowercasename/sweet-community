@@ -313,7 +313,8 @@ function deletePost(qc: QueryClient, id: string) {
   const without = (old: Posts | undefined) => eachPostPage(old, (ps) => ps.filter((x) => x.id !== id))
   qc.setQueriesData<Posts>({ queryKey: ['posts'] }, without)
   qc.removeQueries({ queryKey: keys.comments(id) })
-  qc.removeQueries({ queryKey: keys.post(id) })
+  // A view that is showing the post, such as a shared post in a chat, refetches it and gets the server's 404.
+  void qc.resetQueries({ queryKey: keys.post(id) })
   qc.setQueriesData<Posts>({ queryKey: ['userPosts'] }, without)
 }
 
@@ -380,7 +381,7 @@ function deleteMessage(qc: QueryClient, id: string, groupId: string) {
   // The message goes, and each reply to it shows only that it replied to a deleted message, as the server's
   // snippet does once the original is deleted.
   const gone = (m: Message): Message =>
-    m.reply_to?.id === id ? { ...m, reply_to: { id, author: null, text: '', deleted: true } } : m
+    m.reply_to?.id === id ? { ...m, reply_to: { id, author: null, text: '', deleted: true, shared: false } } : m
   qc.setQueryData<Messages>(keys.messages(groupId), (old) =>
     eachPage(old, 'messages', (ms) => ms.filter((x) => x.id !== id).map(gone)),
   )
@@ -496,7 +497,15 @@ function dropMarker(qc: QueryClient, stream: string) {
 }
 
 function upsertGroup(qc: QueryClient, g: Group) {
-  const known = qc.getQueryData<Groups>(keys.groups)?.groups.some((x) => x.id === g.id) ?? true
+  const cached = qc.getQueryData<Groups>(keys.groups)
+  const before = cached?.groups.find((x) => x.id === g.id)
+  const known = cached ? before !== undefined : true
+  // A post's share choices depend on whether its room's chat and Home's chat are on (Post.share_in).
+  if (before && before.mode !== g.mode) {
+    void qc.invalidateQueries({ queryKey: ['posts'] })
+    void qc.invalidateQueries({ queryKey: ['post'] })
+    void qc.invalidateQueries({ queryKey: ['userPosts'] })
+  }
   qc.setQueryData<Groups>(keys.groups, (old) => {
     if (!old) return old
     return { groups: known ? old.groups.map((x) => (x.id === g.id ? g : x)) : [...old.groups, g] }
@@ -515,7 +524,9 @@ function dropGroup(qc: QueryClient, id: string) {
   qc.setQueryData<Posts>(keys.posts(ROOT_ID), (old) => eachPostPage(old, (ps) => ps.filter((p) => p.group_id !== id)))
   qc.removeQueries({ queryKey: keys.messages(id) })
   qc.removeQueries({ queryKey: keys.members(id) })
-  qc.removeQueries({
+  // A view that is showing one of the group's posts, such as a shared post in Home's chat, refetches it and gets the
+  // server's 404, so no copy of its text stays on screen.
+  void qc.resetQueries({
     predicate: (q) => q.queryKey[0] === 'post' && (q.state.data as Post | undefined)?.group_id === id,
   })
   qc.setQueriesData<Posts>({ queryKey: ['userPosts'] }, (old) =>

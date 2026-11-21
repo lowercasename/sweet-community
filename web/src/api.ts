@@ -150,6 +150,8 @@ export interface Post {
   pinned: boolean
   comment_count: number
   reactions: Reaction[]
+  /** The ids of the chats the post can be shared in, in menu order. The server decides them. */
+  share_in: string[]
   can: Can
 }
 
@@ -190,6 +192,8 @@ export interface Comment {
   created_at: number
   edited_at: number | null
   reactions: Reaction[]
+  /** Set on the comment that records a share of the post. It names the chat message that shares the post. */
+  share: { message_id: string; group_id: string } | null
   can: Can
 }
 
@@ -207,6 +211,8 @@ export interface Message {
   kind: 'message' | 'joined' | 'added'
   subject: User | null
   reactions: Reaction[]
+  /** Set on a message that shares a post. The message has no body. The post is fetched for display. */
+  share: { post_id: string } | null
   can: Can
 }
 
@@ -219,6 +225,8 @@ export interface ReplyTo {
   author: User | null
   text: string
   deleted: boolean
+  /** The original shares a post, so its text is empty. */
+  shared: boolean
 }
 
 /**
@@ -276,6 +284,8 @@ export interface Report {
   author: User
   body_html: string
   deleted: boolean
+  /** A share's message or comment. Neither has a body. */
+  shared: boolean
   reports: ReportBy[]
   can: { open: boolean }
 }
@@ -578,6 +588,11 @@ export function getComments(postId: string, before?: string | null, limit = 50):
 
 export function createComment(postId: string, bodyHtml: string): Promise<Comment> {
   return request<Comment>(`/api/posts/${encodeURIComponent(postId)}/comments`, json('POST', { body_html: bodyHtml }))
+}
+
+/** Shares a post in a chat. The server writes the message and the comment that links back to it together. */
+export function sharePost(postId: string, groupId: string): Promise<{ message: Message; comment: Comment }> {
+  return request(`/api/posts/${encodeURIComponent(postId)}/share`, json('POST', { group_id: groupId }))
 }
 
 export function updateComment(id: string, bodyHtml: string): Promise<Comment> {

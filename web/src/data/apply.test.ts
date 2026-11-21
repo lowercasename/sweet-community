@@ -430,6 +430,14 @@ describe('applyEvent', () => {
     expect(qc.getQueryData(keys.messages('elsewhere'))).toBeUndefined()
   })
 
+  it("refetches posts when a group's chat is turned on or off, because their share choices depend on it", () => {
+    const stale = () => qc.getQueryState(keys.posts(ROOT))?.isInvalidated
+    applyEvent(qc, 'group', group(CLUB, 'member'))
+    expect(stale()).toBe(false)
+    applyEvent(qc, 'group', group(ROOT, 'member', { mode: 'posts' }))
+    expect(stale()).toBe(true)
+  })
+
   it('leaves a new message out of a window of older history', () => {
     qc.setQueryData(keys.messages(ROOT), {
       pages: [{ messages: [message('m2', mo), message('m1', kit)], next_before: 'c0', next_after: 'c3' }],
@@ -446,7 +454,7 @@ describe('applyEvent', () => {
       pages: [
         {
           messages: [
-            message('m2', mo, { reply_to: { id: 'm1', author: kit, text: 'hi', deleted: false } }),
+            message('m2', mo, { reply_to: { id: 'm1', author: kit, text: 'hi', deleted: false, shared: false } }),
             message('m1', kit),
           ],
           next_before: null,
@@ -459,7 +467,7 @@ describe('applyEvent', () => {
         (m) => m.id === 'm2',
       )?.reply_to
     applyEvent(qc, 'message_delete', { id: 'm1', group_id: ROOT })
-    expect(reply()).toEqual({ id: 'm1', author: null, text: '', deleted: true })
+    expect(reply()).toEqual({ id: 'm1', author: null, text: '', deleted: true, shared: false })
   })
 
   it('updates the signed-in user directly from the server event', () => {

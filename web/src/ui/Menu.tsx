@@ -42,12 +42,14 @@ export interface MenuItem {
   danger?: boolean
   /** Who can do this, for an action only owners or moderators have. A shield ends the item, and the words are its description. */
   shield?: string
+  /** A mark at the start of the item in place of an icon, such as a room's DestinationMark. */
+  mark?: ReactNode
   onSelect: () => void
 }
 
 interface MenuProps {
   onOpenChange?: (open: boolean) => void
-  /** Accessible name of the trigger, for example "Post options". */
+  /** Accessible name of an icon or pill trigger, for example "Post options". A button trigger is named by its text. */
   label: string
   heading?: string
   icon?: IconName
@@ -55,9 +57,10 @@ interface MenuProps {
   /**
    * The trigger's appearance. `icon` (the default) is a ghost icon button
    * showing three dots. `pill` is a topic pill with a chevron, used wherever
-   * a topic is chosen, with `children` as its text.
+   * a topic is chosen, with `children` as its text. `button` is a ghost button with `icon` and `children` as its
+   * text, for an action that offers a short list of choices, such as Share in chat.
    */
-  trigger?: 'icon' | 'pill'
+  trigger?: 'icon' | 'pill' | 'button'
   /** Use the quiet pill style, for a pill with nothing chosen. */
   quiet?: boolean
   /** A pill trigger's size. `sm` is a label among content. `md` is a control among controls. */
@@ -76,7 +79,7 @@ interface MenuProps {
 }
 
 /**
- * A three-dot menu. A ghost icon button that opens a short list of actions.
+ * A menu. Its trigger, a three-dot icon button by default, opens a short list of actions.
  * Floating UI positions the list, keeps it inside its pane (flipping upwards
  * near the bottom), closes it on Escape or a click outside, and moves through
  * the items with the arrow keys. The list is rendered next to its button, not
@@ -110,7 +113,8 @@ export function Menu({
   const { refs, floatingStyles, context } = useFloating({
     open,
     onOpenChange: changeOpen,
-    placement: 'bottom-end',
+    // A labelled button opens its list under its start, so the list stays over the content the button is in.
+    placement: trigger === 'button' ? 'bottom-start' : 'bottom-end',
     middleware: [offset(4), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
   })
@@ -124,7 +128,9 @@ export function Menu({
   const triggerClass =
     trigger === 'icon'
       ? `${buttonClass('ghost', true, false, compact)} ${reveal && !open ? REVEAL_POST : ''}`
-      : pillClass(quiet ? 'quiet' : 'topic', size)
+      : trigger === 'button'
+        ? buttonClass('ghost', false, false, compact)
+        : pillClass(quiet ? 'quiet' : 'topic', size)
 
   return (
     <>
@@ -132,7 +138,7 @@ export function Menu({
         ref={triggerRef}
         type="button"
         className={triggerClass}
-        aria-label={label}
+        aria-label={trigger === 'button' ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
         data-tour={tour}
@@ -141,6 +147,11 @@ export function Menu({
       >
         {trigger === 'icon' ? (
           <Icon name={icon} />
+        ) : trigger === 'button' ? (
+          <>
+            <Icon name={icon} />
+            {children}
+          </>
         ) : (
           <>
             <span className="flex-none">
@@ -184,7 +195,7 @@ export function Menu({
                     },
                   })}
                 >
-                  {item.icon && <Icon name={item.icon} />}
+                  {item.mark ?? (item.icon && <Icon name={item.icon} />)}
                   {item.detail ? (
                     <span className="flex min-w-0 flex-col">
                       <span>{item.label}</span>

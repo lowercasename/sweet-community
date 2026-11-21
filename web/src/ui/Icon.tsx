@@ -12,11 +12,13 @@ import {
   Bold,
   Check,
   ChevronDown,
+  ChevronRight,
   Tag,
   ChevronsLeft,
   GripVertical,
   ChevronsRight,
   EllipsisVertical,
+  Forward,
   House,
   Image as ImageIcon,
   ImagePlus,
@@ -89,6 +91,8 @@ export type IconName =
   | 'send'
   | 'tag'
   | 'chevron'
+  | 'chevron-right'
+  | 'forward'
   | 'play'
   | 'check'
   | 'user'
@@ -140,6 +144,8 @@ const ICONS: Record<IconName, LucideIcon> = {
   send: ArrowUp,
   tag: Tag,
   chevron: ChevronDown,
+  'chevron-right': ChevronRight,
+  forward: Forward,
   play: Play,
   check: Check,
   user: User,

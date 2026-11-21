@@ -68,9 +68,14 @@ func MovePost(a Actor, p Post, visibility string) bool {
 	return EditPost(a, p) && visibility == "open"
 }
 
+// communityWide is true for Home and open rooms, whose posts every community member can read.
+func communityWide(g Group) bool {
+	return g.Kind == KindRoot || (g.Kind == KindGroup && g.Visibility == "open")
+}
+
 // PostDestination allows posting to Home and open rooms with posts enabled.
 func PostDestination(a Actor, g Group) bool {
-	return Write(a) && g.Mode != ModeChat && (g.Kind == KindRoot || (g.Kind == KindGroup && g.Visibility == "open"))
+	return Write(a) && g.Mode != ModeChat && communityWide(g)
 }
 
 // DeletePost allows the author and the group's staff.
@@ -80,8 +85,8 @@ func DeletePost(a Actor, p Post) bool { return a.member() && (a.ID == p.AuthorID
 // an open room can go to Home's chat. A post in a room can go to that room's chat. A chat that is turned off is left
 // out. Anyone who can see the post belongs to both groups, so the list is the same for every viewer.
 func ShareDestinations(source Group, sourceID, homeMode string) []string {
-	var out []string
-	if homeMode != ModePosts && (source.Kind == KindRoot || (source.Kind == KindGroup && source.Visibility == "open")) {
+	out := []string{}
+	if homeMode != ModePosts && communityWide(source) {
 		out = append(out, Root)
 	}
 	if source.Kind == KindGroup && source.Mode != ModePosts {

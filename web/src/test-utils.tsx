@@ -118,6 +118,7 @@ export const post = (id: string, author: User, extra: Partial<Post> = {}): Post 
   pinned: false,
   comment_count: 0,
   reactions: [],
+  share_in: [],
   can: nobody,
   ...extra,
 })
@@ -133,6 +134,7 @@ export const comment = (id: string, postId: string, author: User, extra: Partial
   created_at: Number.parseInt(id.replace(/\D/g, ''), 10) || 1,
   edited_at: null,
   reactions: [],
+  share: null,
   can: nobody,
   ...extra,
 })
@@ -174,6 +176,7 @@ export const message = (id: string, author: User, extra: Partial<Message> = {}):
   reply_to: null,
   kind: 'message',
   subject: null,
+  share: null,
   ...extra,
 })
 
@@ -213,6 +216,7 @@ export const report = (kind: Report['kind'], id: string, extra: Partial<Report> 
   author: user('kit'),
   body_html: `<p>${id} was reported</p>`,
   deleted: false,
+  shared: false,
   reports: [{ id: 'r1', reason: 'Spam link', created_at: 1 }],
   can: { open: true },
   ...extra,

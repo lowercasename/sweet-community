@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
 import type { Comment as CommentData } from '../api'
-import { useAuthor, useCommentActions, useComments } from '../data/hooks'
+import { useAuthor, useCommentActions, useComments, useGroups } from '../data/hooks'
+import { ROOT_ID } from '../data/keys'
+import { messagePath } from '../routes'
+import { chatDestinations } from '../data/groups'
 import { postStream } from '../data/notifications'
 import { commentExtensions } from '../editor/extensions'
 import {
@@ -12,6 +15,7 @@ import {
   ConfirmDialog,
   Hairline,
   ItemBlock,
+  Link,
   Menu,
   type MenuItem,
   Row,
@@ -118,6 +122,8 @@ function CommentItem({ comment, groupId, disabled, onEdit, onDelete }: CommentIt
               onSubmit={save}
               onCancel={() => setEditing(false)}
             />
+          ) : comment.share ? (
+            <ShareNote share={comment.share} />
           ) : (
             <Body html={comment.body_html} size="small" />
           )}
@@ -146,6 +152,20 @@ function CommentItem({ comment, groupId, disabled, onEdit, onDelete }: CommentIt
         onClose={() => setReporting(false)}
       />
     </Box>
+  )
+}
+
+/**
+ * The text of the comment that records a share of the post in a chat: "Shared in Home chat.", with a link to the chat
+ * message. The chat is named as it is called now, so a renamed room keeps a correct link.
+ */
+function ShareNote({ share }: { share: NonNullable<CommentData['share']> }) {
+  const name = chatDestinations(useGroups().groups, [share.group_id])[0]?.name
+  return (
+    <Text variant="small">
+      Shared in{' '}
+      <Link href={messagePath(share.group_id, share.message_id, ROOT_ID)}>{name ? `${name} chat` : 'a chat'}</Link>.
+    </Text>
   )
 }
 

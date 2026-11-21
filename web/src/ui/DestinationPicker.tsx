@@ -22,7 +22,8 @@ interface Destination {
   icon?: IconName
 }
 
-function DestinationMark({ destination }: { destination: Destination }) {
+/** A destination's mark: the house icon for Home, or a room's picture or initial. */
+export function DestinationMark({ destination }: { destination: Destination }) {
   return destination.icon ? (
     <span className="inline-flex size-6 shrink-0 items-center justify-center">
       <Icon name={destination.icon} />

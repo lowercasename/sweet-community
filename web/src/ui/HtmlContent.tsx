@@ -17,19 +17,32 @@ interface HtmlContentProps {
    * paragraph, and the link stays as the fallback when no card is drawn.
    */
   embed?: (url: string) => ReactNode
+  /**
+   * Makes the body inert, for an excerpt inside a card that is one link. The browser then keeps every link, image and
+   * preview card in it out of the tab order, out of reach of clicks and out of the accessibility tree.
+   */
+  inert?: boolean
 }
 
 /**
  * Renders server-sanitised HTML with the .content styles from global.css.
  * Runs of adjacent images are wrapped as galleries at render time, and every
- * image loads lazily and can take focus.
+ * image loads lazily and, unless the body is inert, can take focus.
  *
  * This is the ONE component in the codebase allowed to use dangerouslySetInnerHTML.
  * It is safe only because every body passes through the server's bluemonday policy
  * before storage. Nothing client-generated may be passed here unsanitised.
  * `pnpm check:atomic` fails if dangerouslySetInnerHTML appears anywhere else.
  */
-export function HtmlContent({ html, size = 'body', chat = false, onClick, onKeyDown, embed }: HtmlContentProps) {
+export function HtmlContent({
+  html,
+  size = 'body',
+  chat = false,
+  onClick,
+  onKeyDown,
+  embed,
+  inert = false,
+}: HtmlContentProps) {
   const rendered = useMemo(() => prepareImages(html), [html])
   const ref = useRef<HTMLDivElement>(null)
   // The renderer is read through a ref, so a new function on every render does not find the paragraphs again.
@@ -57,6 +70,9 @@ export function HtmlContent({ html, size = 'body', chat = false, onClick, onKeyD
         className={`content ${size === 'small' ? 'text-[15px]' : ''} ${chat ? '[--image-max-width:360px]' : ''}`}
         onClick={onClick}
         onKeyDown={onKeyDown}
+        // React 18 does not know the inert attribute, so it is passed as a string. React 19 reads the empty string as
+        // false, so an upgrade must pass true. The browser test of the shared post card checks the behaviour.
+        {...(inert ? { inert: '' } : {})}
         dangerouslySetInnerHTML={{ __html: rendered }}
       />
       {slots.map((s, i) => createPortal(embedRef.current?.(s.url), s.el, `${i}:${s.url}`))}

@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
 import type { Group, User } from '../api'
-import { useUnreadPlaces } from '../data/hooks'
+import { useLocation } from 'wouter'
+import { useGroups, useUnreadPlaces } from '../data/hooks'
 import { useLayout } from '../hooks/useLayout'
 import { Rail, Split, Stack } from '../ui'
 import { ChatPane } from './ChatPane'
+import { PostPage } from './PostPage'
 import { PostsPane } from './PostsPane'
 import { SweetColophon } from './SweetColophon'
 
@@ -15,6 +17,10 @@ interface GroupViewProps {
   focusMessage?: string | null
   /** Called once the chat has shown the message, or could not find it. */
   onFocused?: () => void
+  /** A post to show in the posts pane in place of the feed, beside the chat. A post shared in the chat opens here. */
+  openPost?: string | null
+  /** Returns the posts pane to the feed. */
+  onClosePost?: () => void
 }
 
 /**
@@ -32,8 +38,17 @@ export function groupLabel(g: Group, me: User): string {
  * pane takes the whole width. Home renders the bar above the panes (GroupBar),
  * because the bar stays mounted after the view unmounts.
  */
-export function GroupView({ group, hidden, focusMessage = null, onFocused }: GroupViewProps) {
+export function GroupView({
+  group,
+  hidden,
+  focusMessage = null,
+  onFocused,
+  openPost = null,
+  onClosePost,
+}: GroupViewProps) {
   const { layout, narrow, ratio, setLayout, setRatio } = useLayout()
+  const { groups } = useGroups()
+  const [, navigate] = useLocation()
   const both = group.mode === 'both'
   const show = layout === 'both' ? 'both' : layout === 'posts' ? 'left' : 'right'
   // Home's feed ends with the release and the source code link. A room's does not.
@@ -42,6 +57,12 @@ export function GroupView({ group, hidden, focusMessage = null, onFocused }: Gro
   useEffect(() => {
     if (focusMessage && both && show === 'left') setLayout(narrow ? 'chat' : 'both')
   }, [focusMessage, both, show, narrow, setLayout])
+  // Opening a post beside the chat shows the posts pane, on a phone in place of the chat. The user can switch back to
+  // the chat while the post stays open, so only a newly opened post changes the layout.
+  useEffect(() => {
+    if (openPost && both && show === 'right') setLayout(narrow ? 'posts' : 'both')
+    // Only the opened post decides this.
+  }, [openPost])
   const rails = !narrow
   const unread = useUnreadPlaces().get(group.id)
 
@@ -77,12 +98,28 @@ export function GroupView({ group, hidden, focusMessage = null, onFocused }: Gro
             ) : undefined
           }
           left={
-            <PostsPane
-              groupId={group.id}
-              side={show === 'both' ? 'left' : 'full'}
-              watching={!hidden && show !== 'right'}
-              foot={foot}
-            />
+            <>
+              {openPost && (
+                <PostPage
+                  // Each post gets its own page, so one post's editors and unsent text never stay on another's.
+                  key={openPost}
+                  postId={openPost}
+                  groups={groups}
+                  onGo={navigate}
+                  onBack={onClosePost}
+                  side={show === 'both' ? 'left' : 'full'}
+                />
+              )}
+              {/* The feed stays mounted while a post is open, so its scroll position and unsent post are kept. */}
+              <Stack gap={0} fill hidden={openPost != null}>
+                <PostsPane
+                  groupId={group.id}
+                  side={show === 'both' ? 'left' : 'full'}
+                  watching={!hidden && show !== 'right' && openPost == null}
+                  foot={foot}
+                />
+              </Stack>
+            </>
           }
           right={
             <ChatPane
