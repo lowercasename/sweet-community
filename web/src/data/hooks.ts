@@ -1,4 +1,12 @@
-import { type QueryClient, replaceEqualDeep, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  type QueryClient,
+  replaceEqualDeep,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import {
   ApiError,
   listRoomSidebar,
@@ -73,6 +81,8 @@ import {
   type Invite,
   type Reactions,
   type Member,
+  type MessageCursor,
+  type MessagePage,
   type MySettingsUpdate,
   type Notification,
   type ReportKind,
@@ -163,19 +173,22 @@ export function useRootGroup(): Group | undefined {
 /**
  * A list that the server sends a page at a time, the newest page first, with the cursor of the page before in
  * next_before. `items` takes the list out of a page. The list comes back without duplicates, newest first or oldest
- * first. loadMore fetches the page before the loaded ones.
+ * first. loadMore fetches the page before the loaded ones. A list that can start in the middle of its history passes
+ * `newer`, which reads the cursor of the next newer page from the first loaded page. loadNewer fetches that page.
  */
-function usePages<P extends { next_before: string | null }, T extends { id: string; created_at: number }>(
+function usePages<P extends { next_before: string | null }, T extends { id: string; created_at: number }, N = never>(
   queryKey: readonly unknown[],
-  fetch: (before: string | null) => Promise<P>,
+  fetch: (cursor: string | N | null) => Promise<P>,
   items: (page: P) => T[],
   order: 'newest first' | 'oldest first' = 'newest first',
+  newer?: (first: P) => N | null,
 ) {
   const q = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => fetch(pageParam),
-    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => fetch(pageParam as string | N | null),
+    initialPageParam: null as string | N | null,
     getNextPageParam: (last) => last.next_before,
+    getPreviousPageParam: newer,
   })
   const seen = new Set<string>()
   const list = (q.data?.pages ?? [])
@@ -191,6 +204,9 @@ function usePages<P extends { next_before: string | null }, T extends { id: stri
     error: q.error,
     hasMore: q.hasNextPage,
     loadMore: () => q.fetchNextPage(),
+    hasNewer: q.hasPreviousPage,
+    loadingNewer: q.isFetchingPreviousPage,
+    loadNewer: () => q.fetchPreviousPage(),
   }
 }
 
@@ -266,15 +282,57 @@ export function useCommentActions(postId: string, groupId: string) {
   }
 }
 
-/** A group's messages, oldest first. Pages arrive newest first, and older pages are fetched backwards. */
+/** The cached pages of a chat. A page's cursor is a `before` cursor string or a MessageCursor. */
+type MessagePages = InfiniteData<MessagePage, string | MessageCursor>
+
+/**
+ * A group's messages, oldest first. Pages arrive newest first, and older pages are fetched backwards. `show` replaces
+ * the loaded pages with the page around one message, so a link to an old message needs one request. The chat then
+ * shows a window of older history. loadNewer fetches the next newer page, until the window reaches the newest
+ * message. `show(null)` returns to the newest page.
+ */
 export function useMessages(groupId: string) {
+  const qc = useQueryClient()
+  const key = keys.messages(groupId)
   const { items, hasMore, loadMore, ...rest } = usePages(
-    keys.messages(groupId),
-    (before) => getMessages(groupId, before),
+    key,
+    async (cursor: string | MessageCursor) => {
+      if (typeof cursor === 'string') return getMessages(groupId, { before: cursor })
+      try {
+        return await getMessages(groupId, cursor)
+      } catch (e) {
+        // A refetch of a window whose message has since been deleted fetches the newest page instead.
+        if (cursor && 'around' in cursor && e instanceof ApiError && e.status === 404) return getMessages(groupId)
+        throw e
+      }
+    },
     (p) => p.messages,
     'oldest first',
+    (first) => (first.next_after == null ? null : { from: first.next_after }),
   )
-  return { messages: items, hasEarlier: hasMore, loadEarlier: loadMore, ...rest }
+  // A first page that reaches the newest message is the newest page. Its cursor is set to null, so a refetch starts
+  // from the newest message and not from the cursor that loaded the page.
+  useEffect(() => {
+    const data = qc.getQueryData<MessagePages>(key)
+    if (data && data.pages[0]?.next_after == null && data.pageParams[0] != null)
+      qc.setQueryData<MessagePages>(key, {
+        ...data,
+        pageParams: [null, ...data.pageParams.slice(1)],
+      })
+  })
+  // Only the latest call to show replaces the pages, so an earlier lookup that finishes later changes nothing. It
+  // returns whether it replaced them. A fetch that started during the lookup is cancelled, so its result cannot
+  // replace the new page.
+  const calls = useRef(0)
+  const show = async (cursor: { around: string } | null): Promise<boolean> => {
+    const call = ++calls.current
+    const page = await getMessages(groupId, cursor)
+    await qc.cancelQueries({ queryKey: key })
+    if (call !== calls.current) return false
+    qc.setQueryData<MessagePages>(key, { pages: [page], pageParams: [cursor] })
+    return true
+  }
+  return { messages: items, hasEarlier: hasMore, loadEarlier: loadMore, show, ...rest }
 }
 
 export function useMessageActions(groupId: string) {

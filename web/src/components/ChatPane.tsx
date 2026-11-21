@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Message as MessageData } from '../api'
+import { ApiError, type Message as MessageData } from '../api'
 import { useGroups, useMessageActions, useMessages } from '../data/hooks'
 import { chatStream } from '../data/notifications'
 import { useReadProgress } from '../hooks/useReadProgress'
@@ -19,9 +19,9 @@ interface ChatPaneProps {
   side?: 'left' | 'right' | 'full'
   /** True while the pane is open and not behind another page. A visible pane marks its chat as read. */
   watching: boolean
-  /** A message to scroll to and highlight, from a notification. Earlier pages are loaded until it is found. */
+  /** A message to scroll to and highlight, from a link. If it is not loaded, the page around it is loaded. */
   focusMessage?: string | null
-  /** Called once the message has been shown, or when it cannot be found. */
+  /** Called once the message has been shown, or when the server says it is not in the chat. */
   onFocused?: () => void
 }
 
@@ -51,13 +51,28 @@ function group(list: MessageData[]): MessageData[][] {
 
 export function ChatPane({ groupId, side = 'full', watching, focusMessage = null, onFocused }: ChatPaneProps) {
   const status = useStreamStatus()
-  const { messages, loading, error, hasEarlier, loadEarlier } = useMessages(groupId)
+  const { messages, loading, error, hasEarlier, loadEarlier, hasNewer, loadingNewer, loadNewer, show } =
+    useMessages(groupId)
   const { send: sendMessage, remove } = useMessageActions(groupId)
   // In a conversation, the report dialog says that moderators will see the reported message.
   const conversation = useGroups().groups.find((g) => g.id === groupId)?.kind === 'dm'
 
+  // A message a clicked quote names. It is set only when the message is not loaded yet.
+  const [seeking, setSeeking] = useState<string | null>(null)
+  // The message that a link or a quote asks the chat to show. The ref lets a finished request check that it is still
+  // the one asked for.
+  const target = focusMessage ?? seeking
+  const targetRef = useRef(target)
+  targetRef.current = target
+
   const scrollRef = useRef<HTMLDivElement>(null)
-  useReadProgress(scrollRef, chatStream(groupId), watching, `${messages.length}:${messages.at(-1)?.created_at}`)
+  // Nothing is marked read while the chat looks for a message, because the messages drawn meanwhile are replaced.
+  useReadProgress(
+    scrollRef,
+    chatStream(groupId),
+    watching && !target,
+    `${messages.length}:${messages.at(-1)?.created_at}`,
+  )
   // Scroll to new messages only while the user is already at the bottom.
   const stickRef = useRef(true)
   // The scroll height before an older page was prepended, used to keep the view from jumping.
@@ -103,6 +118,41 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
     prependRef.current = scrollRef.current?.scrollHeight ?? null
     await loadEarlier()
   }
+  // A newer page arrives below the view, which stays where it is.
+  const newer = async () => {
+    stickRef.current = false
+    await loadNewer()
+  }
+
+  // The message being looked up and the state of its request. The effect that shows a message explains the states.
+  const [lookup, setLookup] = useState<{ id: string; state: 'waiting' | 'arrived' | 'failed' } | null>(null)
+  // Ends the search for the linked or quoted message.
+  const endSearch = () => {
+    setLookup(null)
+    if (target === focusMessage) onFocused?.()
+    else setSeeking(null)
+  }
+  // A failed request to show a message or the newest messages, with the action that tries it again.
+  const [failure, setFailure] = useState<{ message: string; retry?: () => void } | null>(null)
+  const latest = async () => {
+    const stuck = stickRef.current
+    stickRef.current = true
+    setFailure(null)
+    if (target) endSearch()
+    try {
+      await show(null)
+    } catch (e) {
+      // The view stays where it was.
+      stickRef.current = stuck
+      setFailure({ message: (e as Error).message, retry: () => void latest() })
+    }
+  }
+  // The pane mounts again when the user comes back from another room or conversation. A chat left showing a window
+  // of older history then opens at the newest messages.
+  useEffect(() => {
+    if (hasNewer && !focusMessage) void latest()
+    // Only the state when the pane mounts decides this.
+  }, [])
 
   // The message being replied to, attached above the editor until the reply is sent or cancelled.
   const [replyId, setReplyId] = useState<string | null>(null)
@@ -113,6 +163,9 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
     stickRef.current = true // The user's own message always scrolls into view.
     await sendMessage(bodyHtml, replyId ?? undefined)
     setReplyId(null)
+    setFailure(null)
+    // A window of older history does not include the new message, so the chat returns to the newest messages.
+    if (hasNewer) void latest()
   }
   // Scrolls to a message, if it is loaded, and highlights it for a moment. The view stops following new
   // messages first. Otherwise the re-render for the highlight scrolled back to the bottom, and the quote
@@ -122,28 +175,49 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
     if (!el) return false
     stickRef.current = false
     el.scrollIntoView({ block: 'center' })
+    // The position is saved, so the view returns to the message when the pane is resized or shown again.
+    topRef.current = scrollRef.current?.scrollTop ?? 0
     setHighlight(id)
     window.setTimeout(() => setHighlight((h) => (h === id ? null : h)), 1500)
     return true
   }
-  // A message a clicked quote names. It is set only when the message is not loaded yet.
-  const [seeking, setSeeking] = useState<string | null>(null)
   const quoted = (id: string) => {
     if (!jump(id)) setSeeking(id)
   }
-  // Shows the message that a notification or a quote names. Earlier pages load until the message is found. When
-  // no earlier pages are left, the message is not in the chat, and the search stops.
-  const target = focusMessage ?? seeking
+  // Shows the message that a link or a quote names, once the first page has loaded and the pane is visible. A
+  // message that is not loaded is looked up with the page around it. A waiting lookup is not started again when new
+  // messages arrive. A failed one waits for Try again. When the page has arrived but the message is still not drawn,
+  // the search ends. That happens for a joined or added line, which has no message element.
+  const loadedSpan = `${messages[0]?.id}:${messages.at(-1)?.id}:${messages.length}`
   useEffect(() => {
-    if (!target || loading) return
-    if (!jump(target) && hasEarlier) {
-      void earlier()
+    if (!target || loading || !watching) return
+    if (jump(target)) return endSearch()
+    if (lookup?.id === target) {
+      if (lookup.state === 'arrived') endSearch()
       return
     }
-    if (target === focusMessage) onFocused?.()
-    else setSeeking(null)
-    // jump and earlier are recreated each render, and only these values decide whether to act again.
-  }, [target, loading, hasEarlier, messages.length])
+    setLookup({ id: target, state: 'waiting' })
+    setFailure(null)
+    const settle = (state: 'arrived' | 'failed') => setLookup((l) => (l?.id === target ? { id: target, state } : l))
+    show({ around: target }).then(
+      // A page that a later call replaced does not count. The later call settles the lookup.
+      (replaced) => {
+        if (replaced) settle('arrived')
+      },
+      (e: Error) => {
+        if (targetRef.current !== target) return
+        setFailure(
+          e instanceof ApiError && e.status === 404
+            ? { message: e.message }
+            : { message: e.message, retry: () => setLookup(null) },
+        )
+        // The server says that the message is not in this chat, so there is nothing to try again.
+        if (e instanceof ApiError && e.status === 404) endSearch()
+        else settle('failed')
+      },
+    )
+    // jump, show and endSearch are recreated each render, and only these values decide whether to act again.
+  }, [target, loading, watching, loadedSpan, lookup])
 
   const runs = group(messages)
   return (
@@ -159,7 +233,6 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
                 </Button>
               </Row>
             )}
-            {error && <Alert tone="error">{error.message}</Alert>}
             {!loading && messages.length === 0 && <Alert>Nobody has said anything yet. Say hello.</Alert>}
             {runs.map((run, index) => (
               <Fragment key={run[0].id}>
@@ -180,31 +253,53 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
                 )}
               </Fragment>
             ))}
+            {hasNewer && (
+              <Row>
+                <Button variant="secondary" busy={loadingNewer} onClick={() => void newer()}>
+                  Load newer
+                </Button>
+                <Button variant="ghost" onClick={() => void latest()}>
+                  Go to latest
+                </Button>
+              </Row>
+            )}
           </Stack>
         </ScrollArea>
         <Bar as="footer" edge="footer">
-          <BodyEditor
-            groupId={groupId}
-            extensions={chatExtensions}
-            size="line"
-            enterSubmits
-            images="attached"
-            submitLabel="Send"
-            disabled={status === 'offline'}
-            onSubmit={send}
-            draft={`message:${groupId}`}
-            head={
-              replyId && (
-                <ReplyStrip
-                  author={replying?.author.username}
-                  text={replying?.body_text}
-                  onCancel={() => setReplyId(null)}
-                />
-              )
-            }
-            onEscape={replyId ? () => setReplyId(null) : undefined}
-            focus={replyId ?? undefined}
-          />
+          {/* Failures show above the editor, which is always in view, whichever part of the chat is shown. */}
+          <Stack gap={2}>
+            {error && <Alert tone="error">{error.message}</Alert>}
+            {failure && <Alert tone="error">{failure.message}</Alert>}
+            {failure?.retry && (
+              <Row>
+                <Button variant="secondary" onClick={failure.retry}>
+                  Try again
+                </Button>
+              </Row>
+            )}
+            <BodyEditor
+              groupId={groupId}
+              extensions={chatExtensions}
+              size="line"
+              enterSubmits
+              images="attached"
+              submitLabel="Send"
+              disabled={status === 'offline'}
+              onSubmit={send}
+              draft={`message:${groupId}`}
+              head={
+                replyId && (
+                  <ReplyStrip
+                    author={replying?.author.username}
+                    text={replying?.body_text}
+                    onCancel={() => setReplyId(null)}
+                  />
+                )
+              }
+              onEscape={replyId ? () => setReplyId(null) : undefined}
+              focus={replyId ?? undefined}
+            />
+          </Stack>
         </Bar>
       </Card>
     </Pane>

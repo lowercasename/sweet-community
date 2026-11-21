@@ -430,6 +430,17 @@ describe('applyEvent', () => {
     expect(qc.getQueryData(keys.messages('elsewhere'))).toBeUndefined()
   })
 
+  it('leaves a new message out of a window of older history', () => {
+    qc.setQueryData(keys.messages(ROOT), {
+      pages: [{ messages: [message('m2', mo), message('m1', kit)], next_before: 'c0', next_after: 'c3' }],
+      pageParams: [{ around: 'm1' }],
+    })
+    const loaded = () =>
+      (qc.getQueryData(keys.messages(ROOT)) as { pages: { messages: Message[] }[] }).pages.flatMap((p) => p.messages)
+    applyEvent(qc, 'message', message('m9', kit))
+    expect(loaded().map((m) => m.id)).toEqual(['m2', 'm1'])
+  })
+
   it('a deleted message turns the snippet in each reply to it into a deleted one', () => {
     qc.setQueryData(keys.messages(ROOT), {
       pages: [

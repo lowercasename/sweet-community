@@ -354,6 +354,104 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 	return items, nil
 }
 
+const listMessagesFrom = `-- name: ListMessagesFrom :many
+SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
+       u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
+       m.reply_to, m.reply_text, r.deleted_at AS reply_deleted_at,
+       ru.id AS reply_author_id, ru.username AS reply_author_username, ru.picture_id AS reply_author_picture_id,
+       m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
+       CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions
+FROM messages m JOIN users u ON u.id = m.author_id
+LEFT JOIN messages r ON r.id = m.reply_to
+LEFT JOIN users ru ON ru.id = r.author_id
+LEFT JOIN users su ON su.id = m.subject_id
+WHERE m.group_id = ?1 AND m.deleted_at IS NULL AND m.created_at >= ?2
+  AND (m.created_at > ?2 OR m.id >= ?3)
+ORDER BY m.created_at ASC, m.id ASC
+LIMIT ?4
+`
+
+type ListMessagesFromParams struct {
+	GroupID  string
+	FromAt   int64
+	FromID   string
+	PageSize int64
+}
+
+type ListMessagesFromRow struct {
+	ID                   string
+	GroupID              string
+	BodyHtml             string
+	BodyText             string
+	CreatedAt            int64
+	EditedAt             sql.NullInt64
+	AuthorID             string
+	AuthorUsername       string
+	AuthorPictureID      sql.NullString
+	ReplyTo              sql.NullString
+	ReplyText            sql.NullString
+	ReplyDeletedAt       sql.NullInt64
+	ReplyAuthorID        sql.NullString
+	ReplyAuthorUsername  sql.NullString
+	ReplyAuthorPictureID sql.NullString
+	Kind                 string
+	SubjectID            sql.NullString
+	SubjectUsername      sql.NullString
+	SubjectPictureID     sql.NullString
+	Reactions            string
+}
+
+// The messages at or after a position, oldest first. The columns match GetMessage.
+func (q *Queries) ListMessagesFrom(ctx context.Context, arg ListMessagesFromParams) ([]ListMessagesFromRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMessagesFrom,
+		arg.GroupID,
+		arg.FromAt,
+		arg.FromID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMessagesFromRow{}
+	for rows.Next() {
+		var i ListMessagesFromRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.BodyHtml,
+			&i.BodyText,
+			&i.CreatedAt,
+			&i.EditedAt,
+			&i.AuthorID,
+			&i.AuthorUsername,
+			&i.AuthorPictureID,
+			&i.ReplyTo,
+			&i.ReplyText,
+			&i.ReplyDeletedAt,
+			&i.ReplyAuthorID,
+			&i.ReplyAuthorUsername,
+			&i.ReplyAuthorPictureID,
+			&i.Kind,
+			&i.SubjectID,
+			&i.SubjectUsername,
+			&i.SubjectPictureID,
+			&i.Reactions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReplyIDs = `-- name: ListReplyIDs :many
 SELECT id FROM messages WHERE reply_to = ?1 AND deleted_at IS NULL
 `

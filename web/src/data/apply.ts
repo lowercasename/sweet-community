@@ -219,11 +219,15 @@ function holds<K extends string, P extends Record<K, { id: string }[]>>(
 /**
  * Replaces an item in a paged list, or puts a new one first in the newest page. An item older than every loaded item
  * is left out while earlier pages are not loaded, because it belongs on one of those pages. That is an edit of an old
- * post or comment, or an old notification marked read.
+ * post or comment, or an old notification marked read. An item newer than every loaded item is left out while newer
+ * pages are not loaded. That is a new message while the chat shows a window of older history.
  */
 function upsertInPages<
   K extends string,
-  P extends Record<K, { id: string; created_at: number }[]> & { next_before: string | null },
+  P extends Record<K, { id: string; created_at: number }[]> & {
+    next_before: string | null
+    next_after?: string | null
+  },
 >(old: InfiniteData<P> | undefined, key: K, item: P[K][number]): InfiniteData<P> | undefined {
   if (!old) return old
   if (holds(old, key, item.id))
@@ -231,6 +235,8 @@ function upsertInPages<
   const loaded = old.pages.flatMap((p) => p[key])
   const more = old.pages[old.pages.length - 1]?.next_before != null
   if (more && loaded.length > 0 && loaded.every((x) => x.created_at > item.created_at)) return old
+  const newer = old.pages[0]?.next_after != null
+  if (newer && loaded.length > 0 && loaded.every((x) => x.created_at < item.created_at)) return old
   return { ...old, pages: old.pages.map((p, i) => (i === 0 ? { ...p, [key]: [item, ...p[key]] } : p)) }
 }
 

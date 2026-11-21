@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -44,8 +45,17 @@ type ReplyTo struct {
 	Deleted bool   `json:"deleted"`
 }
 
-// listMessages returns the newest page first, like posts, and the client
-// reverses it for display. ?before= pages backwards through history.
+// listMessages returns one page of a group's chat, newest first. The client sorts it for display.
+//
+//   - With no cursor, the page holds the newest messages.
+//   - ?before= is a page of the messages before the cursor's position.
+//   - ?from= is a page of the messages at or after the cursor's position. Its next_before is the cursor itself, so the
+//     page before it starts at the same position, even when this page is empty.
+//   - ?around= is a page around one message, half before it and half from it. A link to an old message needs one
+//     request at any depth.
+//
+// next_before and next_after are the cursors for the next older and newer pages, or null when there are none. A page
+// from ?before= has no next_after. The client fetches it only to extend the loaded pages backwards.
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	g, a := groupFrom(r.Context())
 	before, limit, err := pageParams(r, 50, 200)
@@ -53,19 +63,92 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	rows, err := s.q().ListMessages(r.Context(), store.ListMessagesParams{GroupID: g.ID, Before: before.CreatedAt, BeforeID: before.ID, PageSize: int64(limit + 1)})
+	// A page from ?from= starts with its cursor's message, so it needs room for at least one more to move forward.
+	limit = max(limit, 2)
+	q := r.URL.Query()
+	from, around := q.Get("from"), q.Get("around")
+	cursors := 0
+	for _, v := range []string{q.Get("before"), from, around} {
+		if v != "" {
+			cursors++
+		}
+	}
+	if cursors > 1 {
+		writeErr(w, http.StatusBadRequest, "Use only one of before, from and around")
+		return
+	}
+	var older, newer []Message
+	var nextBefore, nextAfter *string
+	switch {
+	case around != "":
+		target, lookupErr := s.q().GetMessage(r.Context(), around)
+		if errors.Is(lookupErr, sql.ErrNoRows) || (lookupErr == nil && target.GroupID != g.ID) {
+			writeErr(w, http.StatusNotFound, "This message was deleted or is not in this chat")
+			return
+		}
+		if lookupErr != nil {
+			writeErr(w, http.StatusInternalServerError, lookupErr.Error())
+			return
+		}
+		at := pageCursor{target.CreatedAt, target.ID}
+		if older, nextBefore, err = s.messagesBefore(r.Context(), a, g.ID, at, limit/2); err == nil {
+			newer, nextAfter, err = s.messagesFrom(r.Context(), a, g.ID, at, limit-limit/2)
+		}
+	case from != "":
+		at, cursorErr := decodeCursor(from)
+		if cursorErr != nil {
+			writeErr(w, http.StatusBadRequest, cursorErr.Error())
+			return
+		}
+		nextBefore = &from
+		newer, nextAfter, err = s.messagesFrom(r.Context(), a, g.ID, at, limit)
+	default:
+		older, nextBefore, err = s.messagesBefore(r.Context(), a, g.ID, before, limit)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	slices.Reverse(newer)
+	msgs := append(append(make([]Message, 0, len(newer)+len(older)), newer...), older...)
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "next_before": nextBefore, "next_after": nextAfter})
+}
+
+// messagesBefore returns up to limit messages before a position, newest first, and the cursor for the next older page.
+func (s *Server) messagesBefore(ctx context.Context, a perm.Actor, groupID string, at pageCursor, limit int) ([]Message, *string, error) {
+	rows, err := s.q().ListMessages(ctx, store.ListMessagesParams{GroupID: groupID, Before: at.CreatedAt, BeforeID: at.ID, PageSize: int64(limit + 1)})
+	if err != nil {
+		return nil, nil, err
+	}
 	msgs := make([]Message, 0, len(rows))
 	for _, row := range rows {
-		m := wireMessage(store.GetMessageRow(row))
-		msgs = append(msgs, *forViewer(a, &m, Settings{}).(*Message))
+		msgs = append(msgs, viewedMessage(a, store.GetMessageRow(row)))
 	}
-	msgs, next := page(msgs, limit, func(m Message) pageCursor { return pageCursor{m.CreatedAt, m.ID} })
-	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "next_before": next})
+	msgs, next := page(msgs, limit, messagePosition)
+	return msgs, next, nil
 }
+
+// messagesFrom returns up to limit messages at or after a position, oldest first, and the cursor for the next newer
+// page.
+func (s *Server) messagesFrom(ctx context.Context, a perm.Actor, groupID string, at pageCursor, limit int) ([]Message, *string, error) {
+	rows, err := s.q().ListMessagesFrom(ctx, store.ListMessagesFromParams{GroupID: groupID, FromAt: at.CreatedAt, FromID: at.ID, PageSize: int64(limit + 1)})
+	if err != nil {
+		return nil, nil, err
+	}
+	msgs := make([]Message, 0, len(rows))
+	for _, row := range rows {
+		msgs = append(msgs, viewedMessage(a, store.GetMessageRow(row)))
+	}
+	msgs, next := page(msgs, limit, messagePosition)
+	return msgs, next, nil
+}
+
+func viewedMessage(a perm.Actor, row store.GetMessageRow) Message {
+	m := wireMessage(row)
+	return *forViewer(a, &m, Settings{}).(*Message)
+}
+
+func messagePosition(m Message) pageCursor { return pageCursor{m.CreatedAt, m.ID} }
 
 func (s *Server) createMessage(w http.ResponseWriter, r *http.Request) {
 	clean, replyTo, ok := readMessageBody(w, r)

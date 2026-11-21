@@ -57,9 +57,7 @@ test.describe('replies', () => {
     await mo.context.close()
   })
 
-  test('a quote of a message on an earlier page loads earlier pages until the original is shown', async ({
-    browser,
-  }, testInfo) => {
+  test('a quote of a message on an earlier page shows the original', async ({ browser }, testInfo) => {
     const kit = await member(browser, testInfo, 'kit')
     const room = (await (
       await kit.context.request.post('/api/groups', { data: { kind: 'group', name: uniq('Long chat '), mode: 'both' } })
@@ -155,11 +153,15 @@ test.describe('replies', () => {
       const target = kit.page.locator(`#message-${reply.id} .content`).getByText(answer, { exact: true })
       await expect(target).toBeInViewport()
 
-      // A new message does not pull the view away from the reply.
-      const live = (await (
-        await mo.context.request.post(`/api/groups/${room.id}/messages`, { data: { body_html: '<p>Newer</p>' } })
-      ).json()) as { id: string }
-      await expect(kit.page.locator(`#message-${live.id}`)).toBeAttached()
+      // A newer message does not move the view away from the reply. The message mentions kit, so the
+      // Notifications dot shows that its event has arrived.
+      const me = (await (await kit.context.request.get('/api/me')).json()) as { id: string }
+      await mo.context.request.post(`/api/groups/${room.id}/messages`, {
+        data: {
+          body_html: `<p><span data-type="mention" data-mention-id="${me.id}">@${kit.username}</span> newer</p>`,
+        },
+      })
+      await expect(kit.page.getByRole('button', { name: 'Notifications, unread' })).toBeVisible()
       await expect(target).toBeInViewport()
       await kit.context.close()
       await mo.context.close()
@@ -172,16 +174,117 @@ test.describe('replies', () => {
       const mo = await member(browser, testInfo, 'mo')
       const { room, name, answer, reply } = await oldReply(kit, mo)
       const target = kit.page.locator(`#message-${reply.id} .content`).getByText(answer, { exact: true })
+      let requests = 0
+      kit.page.on('request', (r) => {
+        if (r.method() === 'GET' && r.url().includes(`/api/groups/${room.id}/messages?`)) requests++
+      })
 
-      // The first load of the address, and a second full load of it, each start with an empty cache.
+      // The first load of the address, and a second full load of it, each start with an empty cache. Each needs the
+      // newest page and the page around the message, however far back the message is.
       for (let load = 0; load < 2; load++) {
+        requests = 0
         await open(kit.page, `/r/${room.id}?message=${reply.id}`)
         await expect(kit.page.getByRole('heading', { name })).toBeVisible()
         await expect(chatEditor(kit.page)).toBeVisible()
         await expect(target).toBeInViewport()
+        expect(requests).toBe(2)
       }
       await kit.context.close()
       await mo.context.close()
+    })
+  }
+
+  for (const tag of ['@dev', '@phone']) {
+    test(`${tag} a link to a message far back shows that part of the chat, and the chat returns to the newest messages`, async ({
+      browser,
+    }, testInfo) => {
+      const kit = await member(browser, testInfo, 'kit')
+      const mo = await member(browser, testInfo, 'mo')
+      const room = (await (
+        await kit.context.request.post('/api/groups', {
+          data: { kind: 'group', name: uniq('Deep '), mode: 'chat', visibility: 'open' },
+        })
+      ).json()) as { id: string }
+      const messages = `/api/groups/${room.id}/messages`
+      const text = uniq('Far back ')
+      const old = (await (
+        await kit.context.request.post(messages, { data: { body_html: `<p>${text}</p>` } })
+      ).json()) as { id: string }
+      for (let i = 0; i < 100; i += 20)
+        await Promise.all(
+          Array.from({ length: 20 }, (_, j) =>
+            kit.context.request.post(messages, { data: { body_html: `<p>later ${i + j}</p>` } }),
+          ),
+        )
+      const target = kit.page.locator(`#message-${old.id} .content`).getByText(text, { exact: true })
+      await open(kit.page, `/r/${room.id}?message=${old.id}`)
+      await expect(target).toBeInViewport()
+
+      // A newer message belongs after the part shown, so it is not drawn. It mentions kit, so the Notifications dot
+      // shows that its event has arrived. Go to latest shows it.
+      const me = (await (await kit.context.request.get('/api/me')).json()) as { id: string }
+      const live = (await (
+        await mo.context.request.post(messages, {
+          data: { body_html: `<p><span data-type="mention" data-mention-id="${me.id}">@${kit.username}</span> hi</p>` },
+        })
+      ).json()) as { id: string }
+      await expect(kit.page.getByRole('button', { name: 'Notifications, unread' })).toBeVisible()
+      await expect(kit.page.locator(`#message-${live.id}`)).toHaveCount(0)
+      await kit.page.getByRole('button', { name: 'Go to latest' }).click()
+      await expect(kit.page.locator(`#message-${live.id}`)).toBeInViewport()
+      await expect(kit.page.getByRole('button', { name: 'Load newer' })).toHaveCount(0)
+
+      // Load newer adds the next page below. The first page holds 24 messages after the target. The messages were
+      // sent 20 at a time, so their order is fixed only between batches. Messages 40 to 59 always lie after the first
+      // page and inside the next one.
+      await open(kit.page, `/r/${room.id}?message=${old.id}`)
+      await expect(target).toBeInViewport()
+      const later = kit.page.locator('.block-item .content').getByText('later 50', { exact: true })
+      await expect(later).toHaveCount(0)
+      await kit.page.getByRole('button', { name: 'Load newer' }).click()
+      await expect(later).toBeAttached()
+      await expect(kit.page.getByRole('button', { name: 'Load newer' })).toBeVisible()
+
+      // Sending from older history returns the chat to the newest messages, with the sent message in view.
+      const reply = uniq('Sent from older history ')
+      await chatEditor(kit.page).click()
+      await kit.page.keyboard.type(reply)
+      await kit.page.keyboard.press('Enter')
+      await expect(kit.page.locator('.block-item .content').getByText(reply, { exact: true })).toBeInViewport()
+      await expect(kit.page.locator(`#message-${live.id}`)).toBeAttached()
+      await expect(kit.page.getByRole('button', { name: 'Load newer' })).toHaveCount(0)
+      await kit.context.close()
+      await mo.context.close()
+    })
+
+    test(`${tag} a link to a deleted message says so, and the chat shows the newest messages`, async ({
+      browser,
+    }, testInfo) => {
+      const kit = await member(browser, testInfo, 'kit')
+      const room = (await (
+        await kit.context.request.post('/api/groups', {
+          data: { kind: 'group', name: uniq('Deleted '), mode: 'chat', visibility: 'open' },
+        })
+      ).json()) as { id: string }
+      const messages = `/api/groups/${room.id}/messages`
+      const gone = (await (
+        await kit.context.request.post(messages, { data: { body_html: '<p>Gone</p>' } })
+      ).json()) as {
+        id: string
+      }
+      const kept = uniq('Still here ')
+      for (let i = 0; i < 60; i++)
+        await kit.context.request.post(messages, { data: { body_html: `<p>${i === 59 ? kept : `later ${i}`}</p>` } })
+      expect((await kit.context.request.delete(`/api/messages/${gone.id}`)).ok()).toBeTruthy()
+
+      await open(kit.page, `/r/${room.id}?message=${gone.id}`)
+      await expect(
+        kit.page.getByRole('alert').filter({ hasText: 'This message was deleted or is not in this chat' }),
+      ).toBeInViewport()
+      await expect(kit.page.locator('.block-item .content').getByText(kept, { exact: true })).toBeInViewport()
+      await expect(kit.page).toHaveURL(new RegExp(`/r/${room.id}$`))
+      await kit.page.screenshot({ path: testInfo.outputPath('deleted.png') })
+      await kit.context.close()
     })
   }
 })

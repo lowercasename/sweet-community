@@ -318,7 +318,15 @@ export interface Hit {
 export interface MessagePage {
   messages: Message[]
   next_before: string | null
+  /** The cursor for the next newer page. Null when the page reaches the newest message. */
+  next_after: string | null
 }
+
+/**
+ * Which page of a chat to fetch. Null is the newest page. `before` is the page before a cursor. `from` is the page
+ * that starts at a cursor's message and goes forward. `around` is the page around one message.
+ */
+export type MessageCursor = { before: string } | { from: string } | { around: string } | null
 
 export interface PostPage {
   /** Pins accompany the first page of a group feed. Author lists have none. */
@@ -501,9 +509,8 @@ export async function deletePost(id: string): Promise<void> {
   await request(`/api/posts/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export function getMessages(groupId: string, before?: string | null, limit = 50): Promise<MessagePage> {
-  const params = new URLSearchParams({ limit: String(limit) })
-  if (before != null) params.set('before', String(before))
+export function getMessages(groupId: string, cursor: MessageCursor = null, limit = 50): Promise<MessagePage> {
+  const params = new URLSearchParams({ ...cursor, limit: String(limit) })
   return request<MessagePage>(`${g(groupId)}/messages?${params}`)
 }
 

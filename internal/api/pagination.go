@@ -19,9 +19,13 @@ func page[T any](items []T, limit int, position func(T) pageCursor) ([]T, *strin
 		return items, nil
 	}
 	items = items[:limit]
-	last := position(items[limit-1])
-	next := base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(last.CreatedAt, 10) + ":" + last.ID))
+	next := encodeCursor(position(items[limit-1]))
 	return items, &next
+}
+
+// encodeCursor writes a position as the opaque cursor that clients send back.
+func encodeCursor(c pageCursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.CreatedAt, 10) + ":" + c.ID))
 }
 
 // pageParams reads the cursor for lists ordered by creation time and ID, newest first.
@@ -35,18 +39,24 @@ func pageParams(r *http.Request, defaultLimit, maxLimit int) (before pageCursor,
 	if raw == "" {
 		return before, limit, nil
 	}
+	before, err = decodeCursor(raw)
+	return before, limit, err
+}
+
+// decodeCursor reads a cursor that encodeCursor wrote.
+func decodeCursor(raw string) (pageCursor, error) {
 	invalid := errors.New("Invalid page cursor")
 	if len(raw) > 256 {
-		return before, limit, invalid
+		return pageCursor{}, invalid
 	}
-	decoded, e := base64.RawURLEncoding.DecodeString(raw)
-	if e != nil {
-		return before, limit, invalid
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return pageCursor{}, invalid
 	}
 	timestamp, id, found := strings.Cut(string(decoded), ":")
-	createdAt, e := strconv.ParseInt(timestamp, 10, 64)
-	if !found || e != nil || createdAt < 0 || id == "" {
-		return before, limit, invalid
+	createdAt, err := strconv.ParseInt(timestamp, 10, 64)
+	if !found || err != nil || createdAt < 0 || id == "" {
+		return pageCursor{}, invalid
 	}
-	return pageCursor{CreatedAt: createdAt, ID: id}, limit, nil
+	return pageCursor{CreatedAt: createdAt, ID: id}, nil
 }

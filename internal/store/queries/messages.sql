@@ -19,6 +19,24 @@ WHERE m.group_id = sqlc.arg(group_id) AND m.deleted_at IS NULL AND m.created_at 
 ORDER BY m.created_at DESC, m.id DESC
 LIMIT sqlc.arg(page_size);
 
+-- name: ListMessagesFrom :many
+-- The messages at or after a position, oldest first. The columns match GetMessage.
+SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
+       u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
+       m.reply_to, m.reply_text, r.deleted_at AS reply_deleted_at,
+       ru.id AS reply_author_id, ru.username AS reply_author_username, ru.picture_id AS reply_author_picture_id,
+       m.kind, su.id AS subject_id, su.username AS subject_username, su.picture_id AS subject_picture_id,
+       CAST((SELECT json_group_array(json_array(x.emoji, x.user_id))
+             FROM (SELECT emoji, user_id FROM reactions WHERE item_id = m.id ORDER BY rowid) x) AS TEXT) AS reactions
+FROM messages m JOIN users u ON u.id = m.author_id
+LEFT JOIN messages r ON r.id = m.reply_to
+LEFT JOIN users ru ON ru.id = r.author_id
+LEFT JOIN users su ON su.id = m.subject_id
+WHERE m.group_id = sqlc.arg(group_id) AND m.deleted_at IS NULL AND m.created_at >= sqlc.arg(from_at)
+  AND (m.created_at > sqlc.arg(from_at) OR m.id >= sqlc.arg(from_id))
+ORDER BY m.created_at ASC, m.id ASC
+LIMIT sqlc.arg(page_size);
+
 -- name: GetMessage :one
 SELECT m.id, m.group_id, m.body_html, m.body_text, m.created_at, m.edited_at,
        u.id AS author_id, u.username AS author_username, u.picture_id AS author_picture_id,
