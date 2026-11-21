@@ -9,6 +9,11 @@ export function groupPath(id: string, rootId?: string): string {
   return id === rootId ? '/' : `/r/${encodeURIComponent(id)}`
 }
 
+/** A group's chat, opened at one message. The chat loads earlier pages until the message is shown. */
+export function messagePath(groupId: string, messageId: string, rootId?: string): string {
+  return `${groupPath(groupId, rootId)}?message=${encodeURIComponent(messageId)}`
+}
+
 export const BROWSE_ROOMS = '/rooms'
 
 export const NEW_ROOM = '/rooms/new'

@@ -1,5 +1,5 @@
 import type { Group, Marker, Notification } from '../api'
-import { COMMUNITY, groupPath, postPath, profilePath } from '../routes'
+import { COMMUNITY, groupPath, messagePath, postPath, profilePath } from '../routes'
 
 /** The user's markers, as the server lists them. */
 export type Markers = { markers: Marker[] }
@@ -103,6 +103,6 @@ export function targetOf(n: Notification, rootId?: string): string {
   if (n.post_id) return postPath(n.post_id)
   if (n.kind === 'joined' && n.actor) return profilePath(n.actor.username)
   // A mention or reply in chat opens the chat at its message.
-  if (n.message_id) return `${groupPath(n.group_id, rootId)}?message=${encodeURIComponent(n.message_id)}`
+  if (n.message_id) return messagePath(n.group_id, n.message_id, rootId)
   return groupPath(n.group_id, rootId)
 }

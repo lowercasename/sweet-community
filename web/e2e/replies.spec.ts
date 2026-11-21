@@ -1,4 +1,4 @@
-import { chatEditor, expect, member, open, test, uniq, ROOT } from './helpers'
+import { chatEditor, expect, member, open, test, uniq, ROOT, type Person } from './helpers'
 
 /**
  * Replies in chat. Reply on a message attaches it
@@ -102,4 +102,86 @@ test.describe('replies', () => {
     await kit.page.screenshot({ path: testInfo.outputPath('unavailable-reply.png') })
     await kit.context.close()
   })
+
+  /**
+   * Seeds a reply to the recipient's message that lies several pages back in a room's chat. The recipient writes the
+   * later messages, so the chat's single notification keeps pointing at the reply. The recipient's pages start with
+   * the chat pane hidden: collapsed on a desktop, and the Posts view on a phone.
+   */
+  async function oldReply(kit: Person, mo: Person) {
+    await kit.page.addInitScript(() => localStorage.setItem('sweet.layout', 'posts'))
+    const name = uniq('Old reply ')
+    const room = (await (
+      await kit.context.request.post('/api/groups', { data: { kind: 'group', name, mode: 'both', visibility: 'open' } })
+    ).json()) as { id: string }
+    const messages = `/api/groups/${room.id}/messages`
+    const original = (await (
+      await kit.context.request.post(messages, { data: { body_html: `<p>${uniq('Question ')}</p>` } })
+    ).json()) as { id: string }
+    const answer = uniq('Old answer ')
+    const sent = await mo.context.request.post(messages, {
+      data: { body_html: `<p>${answer}</p>`, reply_to: original.id },
+    })
+    expect(sent.ok(), await sent.text()).toBeTruthy()
+    const reply = (await sent.json()) as { id: string }
+    // Three default pages of 50 lie between the reply and the newest message.
+    for (let i = 0; i < 130; i++) {
+      const filler = await kit.context.request.post(messages, { data: { body_html: `<p>later ${i}</p>` } })
+      expect(filler.ok()).toBeTruthy()
+    }
+    const list = (await (await kit.context.request.get('/api/notifications')).json()) as {
+      notifications: { kind: string; group_id: string; message_id: string | null }[]
+    }
+    const notification = list.notifications.find((n) => n.group_id === room.id)
+    expect(notification?.kind).toBe('reply')
+    expect(notification?.message_id).toBe(reply.id)
+    return { room, name, answer, reply }
+  }
+
+  for (const tag of ['@dev', '@phone']) {
+    test(`${tag} a notification for a reply several pages back opens the chat at that reply`, async ({
+      browser,
+    }, testInfo) => {
+      const kit = await member(browser, testInfo, 'kit')
+      const mo = await member(browser, testInfo, 'mo')
+      const { room, name, answer, reply } = await oldReply(kit, mo)
+
+      // The page loads after seeding, so the cache holds none of the room's messages.
+      await open(kit.page, '/notifications')
+      await kit.page.getByRole('button', { name: `${mo.username} replied to your message in ${name}, new` }).click()
+      await expect(kit.page).toHaveURL(new RegExp(`/r/${room.id}$`))
+      await expect(kit.page.getByRole('heading', { name })).toBeVisible()
+      await expect(chatEditor(kit.page)).toBeVisible()
+      const target = kit.page.locator(`#message-${reply.id} .content`).getByText(answer, { exact: true })
+      await expect(target).toBeInViewport()
+
+      // A new message does not pull the view away from the reply.
+      const live = (await (
+        await mo.context.request.post(`/api/groups/${room.id}/messages`, { data: { body_html: '<p>Newer</p>' } })
+      ).json()) as { id: string }
+      await expect(kit.page.locator(`#message-${live.id}`)).toBeAttached()
+      await expect(target).toBeInViewport()
+      await kit.context.close()
+      await mo.context.close()
+    })
+
+    test(`${tag} opening the address of a message several pages back shows that message`, async ({
+      browser,
+    }, testInfo) => {
+      const kit = await member(browser, testInfo, 'kit')
+      const mo = await member(browser, testInfo, 'mo')
+      const { room, name, answer, reply } = await oldReply(kit, mo)
+      const target = kit.page.locator(`#message-${reply.id} .content`).getByText(answer, { exact: true })
+
+      // The first load of the address, and a second full load of it, each start with an empty cache.
+      for (let load = 0; load < 2; load++) {
+        await open(kit.page, `/r/${room.id}?message=${reply.id}`)
+        await expect(kit.page.getByRole('heading', { name })).toBeVisible()
+        await expect(chatEditor(kit.page)).toBeVisible()
+        await expect(target).toBeInViewport()
+      }
+      await kit.context.close()
+      await mo.context.close()
+    })
+  }
 })

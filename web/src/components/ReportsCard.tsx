@@ -3,7 +3,7 @@ import { useLocation } from 'wouter'
 import type { Report, ReportKind } from '../api'
 import { useCloseReport, useGroupActions, useReports } from '../data/hooks'
 import { ROOT_ID } from '../data/keys'
-import { groupPath, postPath } from '../routes'
+import { groupPath, messagePath, postPath } from '../routes'
 import {
   Alert,
   Button,
@@ -40,7 +40,7 @@ function placeOf(r: Report): string {
 function pathOf(r: Report): string {
   if (r.kind === 'post') return postPath(r.id)
   if (r.kind === 'comment' && r.post_id) return postPath(r.post_id)
-  return `${groupPath(r.group_id, ROOT_ID)}?message=${encodeURIComponent(r.id)}`
+  return messagePath(r.group_id, r.id, ROOT_ID)
 }
 
 /**
