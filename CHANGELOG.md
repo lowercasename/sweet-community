@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.11.0 (2026-12-17)
+
+- Drop the migration number from the shares query comment
+- Number the share migration 026, after the released 024 and the community library's 025
+- Fix a second click on an open shared post, note a message link into a chat that is turned off, and test hard excerpts
+- Send typed and shared messages through one function, and build message pages in one place
+- Space link preview cards in chat like the shared post card
+- Open the chat at a new share and highlight it, in place of a notice on the post
+- Make Share in chat an icon at the end of a post's actions, and space the shared post card in chat
+- Make sharing a post follow it, as commenting does
+- Leave a share's comment out of the weekly digest's reply count
+- Share a post in chat: client, and review fixes
+- Share a post in chat: server
+- Open a linked chat message with one lookup at any depth
+- Test notification navigation to an old message, and build message links in one place
+- Add a community image library with a GIF picker
+
 ## v1.10.3 (2026-12-17)
 
 - Recover push subscriptions and log delivery outcomes for each device
