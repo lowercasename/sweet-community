@@ -50,6 +50,10 @@ test.describe('share in chat', () => {
     await expect(status).toContainText('Shared in Home chat')
     await expect(status.getByRole('link', { name: 'View chat' })).toBeVisible()
     await kit.page.screenshot({ path: testInfo.outputPath('shared.png') })
+    // Sharing makes kit follow the post, so the post's menu offers to mute it.
+    await card.getByRole('button', { name: 'Post options', exact: true }).click()
+    await expect(kit.page.getByRole('menuitem', { name: 'Mute discussion', exact: true })).toBeVisible()
+    await kit.page.keyboard.press('Escape')
 
     // Mo sees the shared post in Home's chat, named after its author, and the comment on the post, without a reload.
     // Mo's chat follows new messages, so the card stays in view after it loads.

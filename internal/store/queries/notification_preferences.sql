@@ -1,7 +1,6 @@
 -- name: GetPostNotificationPreference :one
 SELECT p.id AS post_id, CAST(COALESCE(pref.enabled,
-    p.author_id = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = sqlc.arg(user_id)
-        AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id))) AS INTEGER) AS enabled, CAST(COALESCE(pref.enabled = 0, 0) AS INTEGER) AS muted
+    p.author_id = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = sqlc.arg(user_id))) AS INTEGER) AS enabled, CAST(COALESCE(pref.enabled = 0, 0) AS INTEGER) AS muted
 FROM posts p LEFT JOIN post_notification_preferences pref ON pref.post_id = p.id AND pref.user_id = sqlc.arg(user_id)
 WHERE p.id = sqlc.arg(post_id);
 
@@ -17,8 +16,7 @@ SELECT m.user_id FROM posts p JOIN memberships m ON m.group_id = p.group_id
 JOIN users u ON u.id = m.user_id
 LEFT JOIN post_notification_preferences pref ON pref.post_id = p.id AND pref.user_id = m.user_id
 WHERE p.id = sqlc.arg(post_id) AND u.removed_at IS NULL
-AND COALESCE(pref.enabled, p.author_id = m.user_id OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = m.user_id
-    AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id)));
+AND COALESCE(pref.enabled, p.author_id = m.user_id OR EXISTS (SELECT 1 FROM comments c WHERE c.post_id = p.id AND c.author_id = m.user_id));
 
 -- name: GetRoomNotificationPreference :one
 SELECT m.group_id, CAST(COALESCE(pref.mode, CASE WHEN g.kind = 'group' THEN 'mentions' ELSE 'all' END) AS TEXT) AS mode

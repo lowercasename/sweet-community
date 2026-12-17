@@ -17,7 +17,7 @@ import (
 
 // sharePost shares a post in one of the chats that perm.ShareDestinations allows. One transaction writes a message
 // with no body in that chat, a comment with no body on the post, and the share that links them. The message notifies
-// the chat like any other message. The comment notifies nobody, and it does not make the sharer follow the post
+// the chat like any other message. The comment notifies nobody. Like any comment, it makes the sharer follow the post
 // (ListPostFollowers). The response holds both, each with the sharer's can flags.
 func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 	postID := r.PathValue("id")

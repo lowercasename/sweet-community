@@ -153,7 +153,7 @@ func TestSharingFollowsTheDestinationRules(t *testing.T) {
 	}
 }
 
-func TestSharingNotifiesAsAChatMessageOnly(t *testing.T) {
+func TestSharingNotifiesAsAChatMessageAndFollowsThePost(t *testing.T) {
 	f := newShareFixture(t)
 	pid := f.post(f.mo, perm.Root, "Mo's post")
 	f.share(f.kit, pid, perm.Root)
@@ -169,10 +169,19 @@ func TestSharingNotifiesAsAChatMessageOnly(t *testing.T) {
 	if got := kinds(f.mo); !slices.Equal(got, []string{"message false"}) {
 		t.Fatalf("mo's notifications: %v", got)
 	}
-	// The share does not make kit follow the post, so a later comment does not notify kit.
+	// Sharing makes kit follow the post, as commenting does, so a later comment notifies kit.
+	if got := f.kit.mustStatus(200, "GET", "/api/posts/"+pid+"/notifications", nil)["following"]; got != true {
+		t.Fatalf("kit following after sharing: %v", got)
+	}
 	f.mo.mustStatus(201, "POST", "/api/posts/"+pid+"/comments", map[string]string{"body_html": "<p>Thanks</p>"})
-	if got := kinds(f.kit); len(got) != 0 {
+	if got := kinds(f.kit); len(got) != 1 || got[0] != "comment true" {
 		t.Fatalf("kit's notifications: %v", got)
+	}
+	// Sharing again does not undo an explicit mute.
+	f.kit.mustStatus(200, "PUT", "/api/posts/"+pid+"/notifications", map[string]bool{"following": false})
+	f.share(f.kit, pid, perm.Root)
+	if got := f.kit.mustStatus(200, "GET", "/api/posts/"+pid+"/notifications", nil)["following"]; got != false {
+		t.Fatalf("kit following after muting and sharing again: %v", got)
 	}
 }
 
