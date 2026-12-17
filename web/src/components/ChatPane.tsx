@@ -172,7 +172,7 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
   // The message being replied to, attached above the editor until the reply is sent or cancelled.
   const [replyId, setReplyId] = useState<string | null>(null)
   const replying = messages.find((message) => message.id === replyId)
-  // The message a clicked quote scrolled to, highlighted briefly.
+  // The message a quote or a link scrolled to, highlighted briefly.
   const [highlight, setHighlight] = useState<string | null>(null)
   const send = async (bodyHtml: string) => {
     stickRef.current = true // The user's own message always scrolls into view.

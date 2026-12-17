@@ -34,7 +34,7 @@ interface MessageGroupProps {
   onReply?: (m: Message) => void
   /** Scrolls to a message by id, from a reply's quote. */
   onJump?: (id: string) => void
-  /** The id of the message to highlight briefly, after a quote was clicked. */
+  /** The id of the message to highlight briefly, after a quote or a link led to it. */
   highlight?: string | null
   /** True in a conversation. The report dialog then says that moderators will see the message. */
   conversation?: boolean
@@ -181,7 +181,7 @@ export function MessageGroup({
                 onCancel={() => setEditing(null)}
               />
             ) : m.share ? (
-              <SharedPost postId={m.share.post_id} href={postHref(m.share.post_id)} />
+              <SharedPost postId={m.share.post_id} href={postHref(m.share.post_id)} highlight={highlight === m.id} />
             ) : (
               <Body html={m.body_html} chat />
             )}

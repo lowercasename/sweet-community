@@ -46,9 +46,8 @@ test.describe('share in chat', () => {
     await card.getByRole('button', { name: 'Share in chat' }).click()
     await kit.page.screenshot({ path: testInfo.outputPath('menu.png') })
     await kit.page.getByRole('menuitem', { name: 'Share in Home chat' }).click()
-    const status = card.getByRole('status')
-    await expect(status).toContainText('Shared in Home chat')
-    await expect(status.getByRole('link', { name: 'View chat' })).toBeVisible()
+    // Kit is taken to Home chat at the new message.
+    await expect(kit.page.getByRole('link', { name: `View post by ${mo.username}` })).toBeInViewport()
     await kit.page.screenshot({ path: testInfo.outputPath('shared.png') })
     // Sharing makes kit follow the post, so the post's menu offers to mute it.
     await card.getByRole('button', { name: 'Post options', exact: true }).click()
@@ -104,8 +103,8 @@ test.describe('share in chat', () => {
     const brief = cards.filter({ hasText: short })
     await expect(long).toBeVisible()
     // The long post is cut off at the bottom of its box and fades. The short one has no fade and no empty space.
-    await expect(long.getByTestId('excerpt-fade')).toBeVisible()
-    await expect(brief.getByTestId('excerpt-fade')).toHaveCount(0)
+    await expect(long.locator('[data-clipped]')).toHaveCount(1)
+    await expect(brief.locator('[data-clipped]')).toHaveCount(0)
     expect((await brief.boundingBox())!.height).toBeLessThan((await long.boundingBox())!.height - 80)
     await kit.page.screenshot({ path: testInfo.outputPath('cards.png') })
 
@@ -147,17 +146,20 @@ test.describe('share in chat', () => {
     await kit.context.close()
   })
 
-  test('@phone the card opens the post in the Posts view, and the share comment opens the chat at the message', async ({
+  test('@phone sharing opens the Chat view at the new message, the card opens the post in the Posts view, and the share comment opens the chat at the message', async ({
     browser,
   }, testInfo) => {
     const kit = await member(browser, testInfo, 'kit_with_long_username_')
     const r = await room(kit)
     const post = await longPost(kit, r.id)
-    await share(kit, post.id, r.id)
     await open(kit.page, `/r/${r.id}`)
-    await view(kit.page, 'Chat').click()
+    await view(kit.page, 'Posts').click()
+    await article(kit.page, post.text).getByRole('button', { name: 'Share in chat' }).click()
+    await kit.page.screenshot({ path: testInfo.outputPath('phone-menu.png') })
+    await kit.page.getByRole('menuitem', { name: `Share in ${r.name} chat` }).click()
+    await expect(view(kit.page, 'Chat')).toHaveAttribute('aria-pressed', 'true')
     const card = kit.page.getByRole('link', { name: `View post by ${kit.username}` })
-    await expect(card).toBeVisible()
+    await expect(card).toBeInViewport()
     await kit.page.screenshot({ path: testInfo.outputPath('phone-card.png') })
     await card.click()
     await expect(kit.page.getByRole('button', { name: 'Back to posts' })).toBeVisible()

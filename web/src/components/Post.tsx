@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'wouter'
 import type { Post as PostData } from '../api'
 import {
   useAuthor,
@@ -110,19 +111,19 @@ export function Post({ post, linked = true, expanded = false, place, disabled, o
   const toggleReaction = useToggleReaction()
   const react = async (emoji: string) => setReactionError(await toggleReaction('post', post.id, post.reactions, emoji))
   const [reporting, setReporting] = useState(false)
-  // Share in chat. The server names the chats in share_in. The confirmation links to the new message.
+  // Share in chat. The server names the chats in share_in. A share opens the chat at the new message, which the chat
+  // highlights, as it does for a search result.
   const share = useSharePost()
   const shareChoices = chatDestinations(groups, post.share_in)
   const [sharing, setSharing] = useState(false)
   const [shareError, setShareError] = useState<string | null>(null)
-  const [shared, setShared] = useState<{ name: string; path: string } | null>(null)
+  const [, navigate] = useLocation()
   const shareIn = async (chat: (typeof shareChoices)[number]) => {
     setSharing(true)
     setShareError(null)
-    setShared(null)
     try {
       const m = await share(post.id, chat.id)
-      setShared({ name: chat.name, path: messagePath(chat.id, m.id, ROOT_ID) })
+      navigate(messagePath(chat.id, m.id, ROOT_ID))
     } catch (e) {
       setShareError(e instanceof Error ? e.message : 'Could not share the post')
     } finally {
@@ -317,16 +318,6 @@ export function Post({ post, linked = true, expanded = false, place, disabled, o
         </Row>
         {reactionError && <Alert tone="error">{reactionError}</Alert>}
         {shareError && <Alert tone="error">{shareError}</Alert>}
-        {shared && (
-          <Alert>
-            <Row gap={2} align="center" justify="between" wrap="never">
-              <Text as="span" variant="small">
-                Shared in {shared.name} chat. <Link href={shared.path}>View chat</Link>
-              </Text>
-              <Button variant="ghost" icon="remove" label="Dismiss" compact onClick={() => setShared(null)} />
-            </Row>
-          </Alert>
-        )}
         {open && (
           <CommentThread
             postAt={post.created_at}

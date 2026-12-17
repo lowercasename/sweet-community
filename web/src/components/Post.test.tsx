@@ -117,7 +117,7 @@ describe('Share in chat', () => {
     )
   }
 
-  it('offers the chats the server names, in its order, and confirms a share with a link to the message', async () => {
+  it('offers the chats the server names, in its order, and opens the chat at the new message', async () => {
     const { sharePost } = await import('../api')
     let done: (v: Awaited<ReturnType<typeof sharePost>>) => void = () => {}
     vi.mocked(sharePost).mockReturnValue(new Promise((resolve) => (done = resolve)))
@@ -136,9 +136,8 @@ describe('Share in chat', () => {
       message: message('m9', user('kit'), { group_id: 'knit', share: { post_id: 'p1' } }),
       comment: comment('c9', 'p1', user('kit'), { share: { message_id: 'm9', group_id: 'knit' } }),
     })
-    const status = await screen.findByRole('status')
-    expect(status.textContent).toContain('Shared in Knitting chat')
-    expect(screen.getByRole('link', { name: 'View chat' }).getAttribute('href')).toBe('/r/knit?message=m9')
+    await vi.waitFor(() => expect(window.location.pathname + window.location.search).toBe('/r/knit?message=m9'))
+    expect(screen.queryByRole('status')).toBeNull()
     expect(sharePost).toHaveBeenCalledOnce()
     expect(sharePost).toHaveBeenCalledWith('p1', 'knit')
   })

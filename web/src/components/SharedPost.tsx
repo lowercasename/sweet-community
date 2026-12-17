@@ -7,6 +7,8 @@ interface SharedPostProps {
   postId: string
   /** The path that opens the post. */
   href: string
+  /** Shows the card in blush, while its chat message is highlighted. */
+  highlight?: boolean
 }
 
 /**
@@ -14,7 +16,7 @@ interface SharedPostProps {
  * check, as an excerpt card that opens the post. Nothing is shown while the post loads. A post the server no longer
  * has leaves a note. Any other failure says that the post could not be loaded.
  */
-export function SharedPost({ postId, href }: SharedPostProps) {
+export function SharedPost({ postId, href, highlight }: SharedPostProps) {
   const { post, loading, error } = usePost(postId)
   const author = useAuthor(post?.author ?? null)
   if (post && author)
@@ -24,6 +26,7 @@ export function SharedPost({ postId, href }: SharedPostProps) {
         href={href}
         author={{ name: author.username, picture: author.picture }}
         foot="View post"
+        highlight={highlight}
       >
         <Body html={post.body_html} size="small" chat excerpt />
       </ExcerptCard>
