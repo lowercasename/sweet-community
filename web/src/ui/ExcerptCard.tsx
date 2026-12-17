@@ -21,7 +21,7 @@ interface ExcerptCardProps {
  * 160px tall, then "View post". The box cuts the body off at its bottom edge, so text, images and preview cards keep
  * their order and an image can be cut part way. When the body is taller than the box, the box's last 36px fade into
  * the card. A short body has no fade and no empty space. The whole card is one link with one name, so it has one tab
- * stop and one focus ring.
+ * stop and one focus ring. A 6px margin above and below keeps the card apart from the chat messages next to it.
  */
 export function ExcerptCard({ label, href, author, foot, children }: ExcerptCardProps) {
   const windowRef = useRef<HTMLDivElement>(null)
@@ -44,7 +44,7 @@ export function ExcerptCard({ label, href, author, foot, children }: ExcerptCard
     <Route
       href={href}
       aria-label={label}
-      className="group block max-w-reading overflow-hidden rounded-card border border-line bg-card text-ink no-underline hover:border-pink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-pink"
+      className="group my-1.5 block max-w-reading overflow-hidden rounded-card border border-line bg-card text-ink no-underline hover:border-pink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-pink"
     >
       <span className="flex min-w-0 items-center gap-2 px-3 pt-3">
         <Avatar name={author.name} picture={author.picture} size="sm" decorative />
@@ -68,10 +68,10 @@ export function ExcerptCard({ label, href, author, foot, children }: ExcerptCard
   )
 }
 
-/** The card's place when the post it showed has been deleted. It is not a link. */
+/** The card's place when the post it showed has been deleted. It is not a link. It has the card's margin. */
 export function ExcerptUnavailable({ children }: { children: ReactNode }) {
   return (
-    <div className="flex max-w-reading items-center gap-2 rounded-card border border-dashed border-line bg-ground p-3.5 text-sm text-mute">
+    <div className="my-1.5 flex max-w-reading items-center gap-2 rounded-card border border-dashed border-line bg-ground p-3.5 text-sm text-mute">
       <Icon name="link" size={16} />
       {children}
     </div>

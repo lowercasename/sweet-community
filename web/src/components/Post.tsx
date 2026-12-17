@@ -287,32 +287,32 @@ export function Post({ post, linked = true, expanded = false, place, disabled, o
           {notificationError && <Alert tone="error">{notificationError}</Alert>}
           {deleteError && <Alert tone="error">{deleteError}</Alert>}
         </Stack>
-        <Row gap={1} align="center">
-          <Button
-            variant="ghost"
-            icon="comment"
-            count={post.comment_count}
-            label={open ? 'Hide comments' : 'Show comments'}
-            dot={!open && unread}
-            pressed={open}
-            onClick={() => setOpen((o) => !o)}
-          />
-          <Reactions reactions={post.reactions} disabled={disabled} onToggle={(emoji) => void react(emoji)} />
-          <AddReaction disabled={disabled} onPick={(emoji) => void react(emoji)} />
+        <Row justify="between" align="start" wrap="never">
+          <Row gap={1} align="center">
+            <Button
+              variant="ghost"
+              icon="comment"
+              count={post.comment_count}
+              label={open ? 'Hide comments' : 'Show comments'}
+              dot={!open && unread}
+              pressed={open}
+              onClick={() => setOpen((o) => !o)}
+            />
+            <Reactions reactions={post.reactions} disabled={disabled} onToggle={(emoji) => void react(emoji)} />
+            <AddReaction disabled={disabled} onPick={(emoji) => void react(emoji)} />
+          </Row>
+          {/* Sharing is secondary to commenting and reacting, so it is an icon at the end of the row. */}
           {shareChoices.length > 0 && (
             <Menu
-              trigger="button"
               icon="forward"
-              label="Share in chat"
+              label={sharing ? 'Sharing…' : 'Share in chat'}
               disabled={disabled || sharing}
               items={shareChoices.map((chat) => ({
                 label: `Share in ${chat.name} chat`,
                 mark: <DestinationMark destination={chat} />,
                 onSelect: () => void shareIn(chat),
               }))}
-            >
-              {sharing ? 'Sharing…' : 'Share in chat'}
-            </Menu>
+            />
           )}
         </Row>
         {reactionError && <Alert tone="error">{reactionError}</Alert>}

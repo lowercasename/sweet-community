@@ -49,18 +49,17 @@ export interface MenuItem {
 
 interface MenuProps {
   onOpenChange?: (open: boolean) => void
-  /** Accessible name of an icon or pill trigger, for example "Post options". A button trigger is named by its text. */
+  /** Accessible name of the trigger, for example "Post options". An icon trigger also shows it as a tooltip. */
   label: string
   heading?: string
   icon?: IconName
   items: MenuItem[]
   /**
    * The trigger's appearance. `icon` (the default) is a ghost icon button
-   * showing three dots. `pill` is a topic pill with a chevron, used wherever
-   * a topic is chosen, with `children` as its text. `button` is a ghost button with `icon` and `children` as its
-   * text, for an action that offers a short list of choices, such as Share in chat.
+   * showing `icon`, three dots unless another is given. `pill` is a topic pill with a chevron, used wherever
+   * a topic is chosen, with `children` as its text.
    */
-  trigger?: 'icon' | 'pill' | 'button'
+  trigger?: 'icon' | 'pill'
   /** Use the quiet pill style, for a pill with nothing chosen. */
   quiet?: boolean
   /** A pill trigger's size. `sm` is a label among content. `md` is a control among controls. */
@@ -113,8 +112,7 @@ export function Menu({
   const { refs, floatingStyles, context } = useFloating({
     open,
     onOpenChange: changeOpen,
-    // A labelled button opens its list under its start, so the list stays over the content the button is in.
-    placement: trigger === 'button' ? 'bottom-start' : 'bottom-end',
+    placement: 'bottom-end',
     middleware: [offset(4), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
   })
@@ -128,9 +126,7 @@ export function Menu({
   const triggerClass =
     trigger === 'icon'
       ? `${buttonClass('ghost', true, false, compact)} ${reveal && !open ? REVEAL_POST : ''}`
-      : trigger === 'button'
-        ? buttonClass('ghost', false, false, compact)
-        : pillClass(quiet ? 'quiet' : 'topic', size)
+      : pillClass(quiet ? 'quiet' : 'topic', size)
 
   return (
     <>
@@ -138,7 +134,7 @@ export function Menu({
         ref={triggerRef}
         type="button"
         className={triggerClass}
-        aria-label={trigger === 'button' ? undefined : label}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         data-tour={tour}
@@ -147,11 +143,6 @@ export function Menu({
       >
         {trigger === 'icon' ? (
           <Icon name={icon} />
-        ) : trigger === 'button' ? (
-          <>
-            <Icon name={icon} />
-            {children}
-          </>
         ) : (
           <>
             <span className="flex-none">
