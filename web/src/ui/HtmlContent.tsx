@@ -7,6 +7,10 @@ interface HtmlContentProps {
   html: string
   /** `small` is for a comment. A smaller font size than the post it replies to. */
   size?: 'body' | 'small'
+  /**
+   * For a chat message. Images are at most 360px wide. A drawn preview card has a 6px margin above and below, as a
+   * shared post card has, so it does not touch the messages next to it.
+   */
   chat?: boolean
   /** Called on a click anywhere in the body. Body uses it to route the mention anchors it created without a page load. */
   onClick?: (e: MouseEvent<HTMLDivElement>) => void
@@ -23,6 +27,9 @@ interface HtmlContentProps {
    */
   inert?: boolean
 }
+
+/** A chat message's limits on image width, and the margin of a paragraph that shows a preview card. */
+const CHAT = '[--image-max-width:360px] [&>p[data-embed]:has(.link-preview)]:my-1.5'
 
 /**
  * Renders server-sanitised HTML with the .content styles from global.css.
@@ -67,7 +74,7 @@ export function HtmlContent({
     <>
       <div
         ref={ref}
-        className={`content ${size === 'small' ? 'text-[15px]' : ''} ${chat ? '[--image-max-width:360px]' : ''}`}
+        className={`content ${size === 'small' ? 'text-[15px]' : ''} ${chat ? CHAT : ''}`}
         onClick={onClick}
         onKeyDown={onKeyDown}
         // React 18 does not know the inert attribute, so it is passed as a string. React 19 reads the empty string as
