@@ -8,6 +8,8 @@ interface ExcerptCardProps {
   label: string
   /** The path in the app that the card opens. */
   href: string
+  /** Called on a plain click, before the app follows the path. A click that opens a new tab does not call it. */
+  onOpen?: () => void
   /** The author of the excerpted item, shown above it. */
   author: { name: string; picture: string | null }
   /** The words at the foot of the card, for example "View post". */
@@ -22,11 +24,11 @@ interface ExcerptCardProps {
  * A card that shows the start of a post and opens it. The author is at the top, then the post's body in a box at most
  * 160px tall, then "View post". The box cuts the body off at its bottom edge, so text, images and preview cards keep
  * their order and an image can be cut part way. When the body is taller than the box, the box's last 36px fade out
- * with a mask, so the card's background shows through in any colour. A short body has no fade and no empty space. The whole card is one link with one name, so it has one tab
- * stop and one focus ring. A 6px margin above and below and a small shadow set the card apart from the chat messages
- * next to it.
+ * with a mask, so the card's background shows through in any colour. A short body has no fade and no empty space. The
+ * whole card is one link with one name, so it has one tab stop and one focus ring. A 6px margin above and below and a
+ * small shadow set the card apart from the chat messages next to it.
  */
-export function ExcerptCard({ label, href, author, foot, children, highlight = false }: ExcerptCardProps) {
+export function ExcerptCard({ label, href, onOpen, author, foot, children, highlight = false }: ExcerptCardProps) {
   const windowRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [clipped, setClipped] = useState(false)
@@ -46,6 +48,7 @@ export function ExcerptCard({ label, href, author, foot, children, highlight = f
   return (
     <Route
       href={href}
+      onClick={onOpen}
       aria-label={label}
       className={`group my-1.5 block max-w-reading overflow-hidden rounded-card border border-line shadow-sm text-ink no-underline transition-[background-color] duration-500 hover:border-pink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-pink ${highlight ? 'bg-blush' : 'bg-card'}`}
     >
@@ -56,7 +59,6 @@ export function ExcerptCard({ label, href, author, foot, children, highlight = f
       {/* overflow-clip, unlike overflow-hidden, cannot be scrolled by a script, so the box always shows the start. */}
       <div
         ref={windowRef}
-        data-clipped={clipped || undefined}
         className={`mx-3 mt-2.5 mb-3 max-h-40 overflow-clip ${clipped ? 'mask-b-from-[calc(100%-36px)]' : ''}`}
       >
         <div ref={bodyRef}>{children}</div>

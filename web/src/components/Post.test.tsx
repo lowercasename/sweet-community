@@ -137,7 +137,6 @@ describe('Share in chat', () => {
       comment: comment('c9', 'p1', user('kit'), { share: { message_id: 'm9', group_id: 'knit' } }),
     })
     await vi.waitFor(() => expect(window.location.pathname + window.location.search).toBe('/r/knit?message=m9'))
-    expect(screen.queryByRole('status')).toBeNull()
     expect(sharePost).toHaveBeenCalledOnce()
     expect(sharePost).toHaveBeenCalledWith('p1', 'knit')
   })
@@ -149,7 +148,6 @@ describe('Share in chat', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Share in chat' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Share in Home chat' }))
     await screen.findByText('This post cannot be shared in that chat')
-    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('has no share control for a post with no chat to share in', async () => {

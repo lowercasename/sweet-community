@@ -3,7 +3,7 @@ import type { Group, User } from '../api'
 import { useLocation } from 'wouter'
 import { useGroups, useUnreadPlaces } from '../data/hooks'
 import { useLayout } from '../hooks/useLayout'
-import { Rail, Split, Stack } from '../ui'
+import { Alert, Rail, Split, Stack } from '../ui'
 import { ChatPane } from './ChatPane'
 import { PostPage } from './PostPage'
 import { PostsPane } from './PostsPane'
@@ -13,9 +13,12 @@ interface GroupViewProps {
   group: Group
   /** True while the view is behind another page. The view stays mounted, so its scroll position and uploads are kept. */
   hidden: boolean
-  /** A chat message to scroll to, from a notification. The chat pane is shown if it is hidden. */
+  /**
+   * A chat message to scroll to, from a link. The chat pane is shown if it is hidden. A group whose chat is turned off
+   * says so above its posts.
+   */
   focusMessage?: string | null
-  /** Called once the chat has shown the message, or could not find it. */
+  /** Called once the chat has shown the message, or could not find it, or the user dismisses the note. */
   onFocused?: () => void
   /** A post to show in the posts pane in place of the feed, beside the chat. A post shared in the chat opens here. */
   openPost?: string | null
@@ -58,9 +61,13 @@ export function GroupView({
     if (focusMessage && both && show === 'left') setLayout(narrow ? 'chat' : 'both')
   }, [focusMessage, both, show, narrow, setLayout])
   // Opening a post beside the chat shows the posts pane, on a phone in place of the chat. The user can switch back to
-  // the chat while the post stays open, so only a newly opened post changes the layout.
+  // the chat while the post stays open. A newly opened post shows the posts pane. So does a click on a shared post in
+  // the chat, because opening the post that is already open does not change the address.
+  const showPost = () => {
+    if (both && show === 'right') setLayout(narrow ? 'posts' : 'both')
+  }
   useEffect(() => {
-    if (openPost && both && show === 'right') setLayout(narrow ? 'posts' : 'both')
+    if (openPost) showPost()
     // Only the opened post decides this.
   }, [openPost])
   const rails = !narrow
@@ -128,11 +135,23 @@ export function GroupView({
               watching={!hidden && show !== 'left'}
               focusMessage={focusMessage}
               onFocused={onFocused}
+              onOpenPost={showPost}
             />
           }
         />
       ) : group.mode === 'posts' ? (
-        <PostsPane groupId={group.id} watching={!hidden} foot={foot} />
+        <PostsPane
+          groupId={group.id}
+          watching={!hidden}
+          foot={foot}
+          notice={
+            focusMessage && (
+              <Alert onDismiss={onFocused}>
+                This message is in {group.kind === 'root' ? 'Home chat' : "the room's chat"}, which is turned off.
+              </Alert>
+            )
+          }
+        />
       ) : (
         <ChatPane groupId={group.id} watching={!hidden} focusMessage={focusMessage} onFocused={onFocused} />
       )}

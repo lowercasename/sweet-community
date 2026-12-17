@@ -24,12 +24,14 @@ interface PostsPaneProps {
    * Home's feed shows the release and the links to About and the source code.
    */
   foot?: ReactNode
+  /** A notice shown at the top of the pane, above the new-post box. */
+  notice?: ReactNode
 }
 
 /** The delay after the newest shown post before the feed is marked read. */
 const READ_DEBOUNCE_MS = 800
 
-export function PostsPane({ groupId, side = 'full', watching, foot }: PostsPaneProps) {
+export function PostsPane({ groupId, side = 'full', watching, foot, notice }: PostsPaneProps) {
   const status = useStreamStatus()
   const { posts, loading, error, hasMore, loadMore } = usePosts(groupId)
   const { data: me } = useMe()
@@ -76,6 +78,7 @@ export function PostsPane({ groupId, side = 'full', watching, foot }: PostsPaneP
       <ScrollArea foot={foot}>
         <Measure>
           <Stack gap={3}>
+            {notice}
             <Card
               head={
                 groupId === ROOT_ID ? (

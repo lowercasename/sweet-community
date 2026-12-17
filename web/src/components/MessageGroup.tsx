@@ -40,6 +40,8 @@ interface MessageGroupProps {
   conversation?: boolean
   /** The path that opens a post that a message shares. */
   postHref: (postId: string) => string
+  /** Called when the user clicks a shared post. */
+  onOpenPost?: () => void
 }
 
 /**
@@ -55,6 +57,7 @@ export function MessageGroup({
   highlight,
   conversation = false,
   postHref,
+  onOpenPost,
 }: MessageGroupProps) {
   const first = messages[0]
   const author = useAuthor(first.author)
@@ -181,7 +184,12 @@ export function MessageGroup({
                 onCancel={() => setEditing(null)}
               />
             ) : m.share ? (
-              <SharedPost postId={m.share.post_id} href={postHref(m.share.post_id)} highlight={highlight === m.id} />
+              <SharedPost
+                postId={m.share.post_id}
+                href={postHref(m.share.post_id)}
+                onOpen={onOpenPost}
+                highlight={highlight === m.id}
+              />
             ) : (
               <Body html={m.body_html} chat />
             )}

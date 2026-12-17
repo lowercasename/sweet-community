@@ -25,6 +25,8 @@ interface ChatPaneProps {
   focusMessage?: string | null
   /** Called once the message has been shown, or when the server says it is not in the chat. */
   onFocused?: () => void
+  /** Called when the user clicks a shared post that opens beside the chat. */
+  onOpenPost?: () => void
 }
 
 const GROUP_WINDOW_MS = 15 * 60_000
@@ -51,7 +53,14 @@ function group(list: MessageData[]): MessageData[][] {
   return groups
 }
 
-export function ChatPane({ groupId, side = 'full', watching, focusMessage = null, onFocused }: ChatPaneProps) {
+export function ChatPane({
+  groupId,
+  side = 'full',
+  watching,
+  focusMessage = null,
+  onFocused,
+  onOpenPost,
+}: ChatPaneProps) {
   const status = useStreamStatus()
   const { messages, loading, error, hasEarlier, loadEarlier, hasNewer, loadingNewer, loadNewer, show } =
     useMessages(groupId)
@@ -263,6 +272,7 @@ export function ChatPane({ groupId, side = 'full', watching, focusMessage = null
                     highlight={highlight}
                     conversation={conversation}
                     postHref={postHref}
+                    onOpenPost={onOpenPost}
                   />
                 ) : (
                   <ChatLine line={run[0]} />

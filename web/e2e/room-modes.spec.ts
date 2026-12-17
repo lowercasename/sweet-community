@@ -78,3 +78,33 @@ for (const tag of ['@dev', '@phone'])
       await creator.context.close()
       await reader.context.close()
     })
+
+for (const tag of ['', '@phone'])
+  test(
+    `${tag} a link to a message in a chat that is turned off says so above the posts`.trim(),
+    async ({ browser }, info) => {
+      const owner = await member(browser, info, 'owner')
+      const created = await owner.context.request.post('/api/groups', {
+        data: { name: uniq('Room '), visibility: 'open', mode: 'both' },
+      })
+      const gid = ((await created.json()) as { id: string }).id
+      const sent = await owner.context.request.post(`/api/groups/${gid}/messages`, {
+        data: { body_html: '<p>Hello</p>' },
+      })
+      const mid = ((await sent.json()) as { id: string }).id
+      expect((await owner.context.request.put(`/api/groups/${gid}`, { data: { mode: 'posts' } })).ok()).toBe(true)
+
+      await open(owner.page, `/r/${gid}?message=${mid}`)
+      const note = owner.page
+        .getByRole('status')
+        .filter({ hasText: "This message is in the room's chat, which is turned off." })
+      await expect(note).toBeVisible()
+      await expect(owner.page.locator('.editor-post')).toBeVisible()
+      await owner.page.screenshot({ path: info.outputPath('chat-off-note.png') })
+      // Dismiss removes the message from the address, so a reload does not show the note again.
+      await note.getByRole('button', { name: 'Dismiss' }).click()
+      await expect(note).toHaveCount(0)
+      await expect(owner.page).toHaveURL(new RegExp(`/r/${gid}$`))
+      await owner.context.close()
+    },
+  )

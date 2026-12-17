@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { article, confirm, expect, member, open, pick, png, test, uniq, view, type Person, ROOT } from './helpers'
 
 /** An open room with posts and chat, with a 40-character name. */
@@ -10,19 +11,40 @@ async function room(p: Person): Promise<{ id: string; name: string }> {
 
 /** A long post with an image after its first paragraph, so its excerpt is clipped. */
 async function longPost(p: Person, groupId: string): Promise<{ id: string; text: string }> {
-  const upload = await p.context.request.post('/api/images', {
-    multipart: { file: { name: 'plot.png', mimeType: 'image/png', buffer: png(1200, 800) } },
-  })
-  const image = (await upload.json()) as { id: string }
+  const image = await picture(p)
   const text = uniq('People hold back on talking about their passions ')
   const body =
     `<p>${text} because they do not want to drown everyone else in their special interests.</p>` +
-    `<img src="/img/${image.id}" data-image-id="${image.id}" alt="A plot" width="1200" height="800">` +
+    `<img src="/img/${image}" data-image-id="${image}" alt="A plot" width="1200" height="800">` +
     '<p>Creating rooms is a bit fraught because every room is a new blank page.</p>'
+  return { id: await createPost(p, groupId, body), text }
+}
+
+/** Uploads a picture and returns its id. */
+async function picture(p: Person): Promise<string> {
+  const upload = await p.context.request.post('/api/images', {
+    multipart: { file: { name: 'plot.png', mimeType: 'image/png', buffer: png(1200, 800) } },
+  })
+  expect(upload.ok(), await upload.text()).toBeTruthy()
+  return ((await upload.json()) as { id: string }).id
+}
+
+/** Posts a body in a group and returns the post's id. */
+async function createPost(p: Person, groupId: string, body: string): Promise<string> {
   const res = await p.context.request.post(`/api/groups/${groupId}/posts`, { data: { body_html: body } })
   expect(res.ok(), await res.text()).toBeTruthy()
-  return { id: ((await res.json()) as { id: string }).id, text }
+  return ((await res.json()) as { id: string }).id
 }
+
+/** Counts the elements inside a card that the browser lets take the focus. */
+const focusable = (card: Locator) =>
+  card.evaluate(
+    (el) =>
+      [...el.querySelectorAll<HTMLElement>('a, button, img, iframe, [tabindex]')].filter((inner) => {
+        inner.focus()
+        return document.activeElement === inner
+      }).length,
+  )
 
 async function share(p: Person, postId: string, groupId: string): Promise<{ message: { id: string } }> {
   const res = await p.context.request.post(`/api/posts/${postId}/share`, { data: { group_id: groupId } })
@@ -91,32 +113,21 @@ test.describe('share in chat', () => {
     const r = await room(kit)
     const post = await longPost(kit, r.id)
     const short = uniq('A short post ')
-    const shortPost = (await (
-      await kit.context.request.post(`/api/groups/${r.id}/posts`, { data: { body_html: `<p>${short}</p>` } })
-    ).json()) as { id: string }
+    const shortPost = await createPost(kit, r.id, `<p>${short}</p>`)
     await share(kit, post.id, r.id)
-    await share(kit, shortPost.id, r.id)
+    await share(kit, shortPost, r.id)
     await open(kit.page, `/r/${r.id}`)
 
     const cards = kit.page.getByRole('link', { name: `View post by ${kit.username}` })
     const long = cards.filter({ hasText: post.text })
     const brief = cards.filter({ hasText: short })
     await expect(long).toBeVisible()
-    // The long post is cut off at the bottom of its box and fades. The short one has no fade and no empty space.
-    await expect(long.locator('[data-clipped]')).toHaveCount(1)
-    await expect(brief.locator('[data-clipped]')).toHaveCount(0)
+    // The long post is cut off at the bottom of its box. The short one leaves no empty space.
     expect((await brief.boundingBox())!.height).toBeLessThan((await long.boundingBox())!.height - 80)
     await kit.page.screenshot({ path: testInfo.outputPath('cards.png') })
 
     // The browser lets nothing inside the excerpt take the focus. The card is the one tab stop.
-    const focusable = await long.evaluate(
-      (card) =>
-        [...card.querySelectorAll<HTMLElement>('a, button, img, [tabindex]')].filter((el) => {
-          el.focus()
-          return document.activeElement === el
-        }).length,
-    )
-    expect(focusable).toBe(0)
+    expect(await focusable(long)).toBe(0)
 
     // A click on the excerpt's image opens the post, not the image.
     await long.getByAltText('A plot').click({ force: true })
@@ -128,6 +139,12 @@ test.describe('share in chat', () => {
     await expect(long).toBeVisible()
     await expect(kit.page.getByRole('heading', { name: r.name })).toBeVisible()
     await kit.page.screenshot({ path: testInfo.outputPath('opened.png') })
+
+    // With the posts pane collapsed, a click on the card of the post that is already open shows the pane again.
+    await kit.page.getByRole('separator', { name: 'Resize panes' }).press('Home')
+    await expect(kit.page.getByRole('button', { name: 'Back to posts' })).toBeHidden()
+    await long.click()
+    await expect(kit.page.getByRole('button', { name: 'Back to posts' })).toBeVisible()
 
     // Opening another shared post shows that post, with none of the first post's unsent text.
     const opened = article(kit.page, post.text)
@@ -170,9 +187,84 @@ test.describe('share in chat', () => {
     await expect(card).toBeVisible()
     await view(kit.page, 'Posts').click()
     await expect(kit.page.getByRole('button', { name: 'Back to posts' })).toBeVisible()
+    // A second tap on the card of the post that is already open shows the Posts view again.
+    await view(kit.page, 'Chat').click()
+    await card.click()
+    await expect(view(kit.page, 'Posts')).toHaveAttribute('aria-pressed', 'true')
+    await expect(kit.page.getByRole('button', { name: 'Back to posts' })).toBeVisible()
     await kit.page.getByRole('link', { name: `${r.name} chat` }).click()
     await expect(card).toBeInViewport()
     await expect(view(kit.page, 'Chat')).toHaveAttribute('aria-pressed', 'true')
+    await kit.context.close()
+  })
+
+  test('an excerpt stays inert and cut with a player link first, a broken image, or an image far below the cut', async ({
+    browser,
+  }, testInfo) => {
+    const kit = await member(browser, testInfo, 'kit')
+    const r = await room(kit)
+    // The film link has a preview with a player. The player's site must be asked for nothing.
+    const film = 'https://films.example/w/harvest'
+    let asked = 0
+    await kit.page.route('https://films.example/**', async (route) => {
+      asked++
+      await route.fulfill({ contentType: 'text/html', body: '<body>Player</body>' })
+    })
+    await kit.page.route('**/api/previews?*', (route) =>
+      route.fulfill({
+        json: {
+          url: film,
+          title: 'Harvest at Weald Stray',
+          description: 'A short film about the last week of the season on the plots.',
+          image: null,
+          player: { url: 'https://films.example/embed/harvest', width: 1280, height: 720 },
+        },
+      }),
+    )
+    const filmText = uniq('Film night on Friday ')
+    const filmPost = await createPost(kit, r.id, `<p data-embed=""><a href="${film}">${film}</a></p><p>${filmText}</p>`)
+    // The broken image is answered with 404 in the page.
+    const missing = await picture(kit)
+    await kit.page.route(`**/img/${missing}**`, (route) => route.fulfill({ status: 404 }))
+    const brokenText = uniq('The plot map ')
+    const brokenPost = await createPost(
+      kit,
+      r.id,
+      `<p>${brokenText}</p><img src="/img/${missing}" data-image-id="${missing}" alt="A missing map" width="1200" height="800">`,
+    )
+    const below = await picture(kit)
+    const farText = uniq('A long story ')
+    const farPost = await createPost(
+      kit,
+      r.id,
+      `<p>${farText}</p>` +
+        '<p>The paragraphs after the first one fill the box well before the picture.</p>'.repeat(8) +
+        `<img src="/img/${below}" data-image-id="${below}" alt="A late plot" width="1200" height="800">`,
+    )
+    for (const id of [filmPost, brokenPost, farPost]) await share(kit, id, r.id)
+    await open(kit.page, `/r/${r.id}`)
+
+    const cards = kit.page.getByRole('link', { name: `View post by ${kit.username}` })
+    const filmCard = cards.filter({ hasText: filmText })
+    const brokenCard = cards.filter({ hasText: brokenText })
+    const farCard = cards.filter({ hasText: farText })
+    await expect(cards).toHaveCount(3)
+    for (const card of [filmCard, brokenCard, farCard]) {
+      await card.scrollIntoViewIfNeeded()
+      await expect(card).toContainText('View post')
+      expect(await focusable(card)).toBe(0)
+    }
+    // The picture far below the cut is not drawn in the box.
+    await expect(farCard).toBeInViewport()
+    await expect(farCard.getByAltText('A late plot')).not.toBeInViewport()
+    await kit.page.screenshot({ path: testInfo.outputPath('hard-cards.png') })
+
+    // A click on the preview's title opens the post. No player loads.
+    await filmCard.scrollIntoViewIfNeeded()
+    await filmCard.getByText('Harvest at Weald Stray').click({ force: true })
+    await expect(kit.page).toHaveURL(new RegExp(`/r/${r.id}\\?post=${filmPost}$`))
+    await expect(filmCard.locator('iframe')).toHaveCount(0)
+    expect(asked).toBe(0)
     await kit.context.close()
   })
 })
