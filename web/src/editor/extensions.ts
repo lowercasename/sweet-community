@@ -33,8 +33,8 @@ const link = SweetLink
  * alt text field. getHTML() still serialises a plain <img>, so stored HTML is
  * unchanged. An image just added shows at once from a local copy while it
  * uploads. `upload` is its key. `progress` is the fraction sent. `failed` is
- * the reason its upload failed, or '' when there is none to give. These three
- * attributes exist only in the editor and are never saved.
+ * the reason its upload failed, or '' when there is none to give. Only a new upload offers sharing.
+ * These editor attributes are never saved.
  */
 export const SweetImage = Image.extend({
   // Only Sweet's own images are read from HTML. Pictures in HTML pasted from another site are left out, because the
@@ -46,6 +46,7 @@ export const SweetImage = Image.extend({
     return {
       ...this.parent?.(),
       'data-image-id': { default: null },
+      shareableImage: { default: null, rendered: false },
       upload: { default: null, rendered: false },
       progress: { default: null, rendered: false },
       failed: { default: null, rendered: false },

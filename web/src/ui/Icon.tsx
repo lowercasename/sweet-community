@@ -19,6 +19,7 @@ import {
   EllipsisVertical,
   House,
   Image as ImageIcon,
+  ImagePlus,
   Italic,
   Link,
   LoaderCircle,
@@ -74,6 +75,7 @@ export type IconName =
   | 'mail'
   | 'comment'
   | 'image'
+  | 'image-plus'
   | 'pencil'
   | 'pin'
   | 'pin-off'
@@ -124,6 +126,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   mail: Mail,
   comment: MessageCircle,
   image: ImageIcon,
+  'image-plus': ImagePlus,
   pencil: Pencil,
   pin: Pin,
   'pin-off': PinOff,

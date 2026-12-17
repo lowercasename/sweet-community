@@ -162,7 +162,7 @@ A member reacts to a post, a comment or a chat message with an emoji. Each emoji
 - The server refuses an image of more than 4 million pixels, the area of a 2000 by 2000 image, read from its header before any pixel is decoded. Decoding takes memory in proportion to the pixels, and a small file can have many: a 454 KB JPEG once took 642 MB. The browser never sends a larger image, and a link preview's larger picture is not kept. The worst file of that area takes about 130 MB to decode, so a community needs 256 MB of memory. The server processes one image at a time and fetches one preview picture at a time. An upload is kept on disk while it arrives, so a slow or large upload holds no memory. The server sets its memory limit from its container's.
 - An image shows in the editor as soon as it is chosen, and its card shows its upload. If the upload fails, the card shows the failure and Try again in place of the alt text field, and a line under the editor counts the failed images. A post or message cannot be sent until every upload has finished.
 - An upload fails when nothing has been sent for 30 seconds, or no answer comes a minute after the last byte. A lost connection would otherwise block the post.
-- An image is served only to its uploader or to someone who can see content that shows it. No image leaves the app, so there are no signed URLs.
+- An image is served only to its uploader or to someone who can see content that shows it. A listing in the community library counts as content that every member can see. No image leaves the app, so there are no signed URLs.
 - The server records which images each post, comment and message shows when it is saved. An image's id written as text gives no access. Before, any body that contained the id counted, so a member could make a private room's image visible to the whole community by posting its id.
 - A post, comment or message may show only images its writer uploaded or can already see. Any other image, including one deleted while a draft was open, is refused with a message to remove it.
 - A profile picture or a room picture must be an image that the person setting it uploaded. Every signed-in user can see a profile picture, so any other image would let a member show an image from a private room or a conversation to the whole community.
@@ -174,6 +174,14 @@ A member reacts to a post, a comment or a chat message with an emoji. Each emoji
 - Images load only when they come near the screen. Each image is stored at one size.
 
 A storage quota per instance is planned.
+
+### Community library
+
+- Each community starts with an empty image library. The instance stores the files and handles searches so no other service or instance receives them.
+- The community library includes still images because members also use memes as replies. Members can add their own images from the picker or while writing a post, comment or message. Adding an image shares it with the whole community immediately. Sending a message never adds its images to the library. This keeps private uploads private unless the uploader chooses to share them.
+- The picker lists the newest additions first. Members can search image names and optional search terms. Each member can see only their own favourites.
+- In chat and private conversations, choosing a library image sends it immediately as a separate message. It uses the selected reply and leaves draft text and attachments alone. In posts, comments and edits, choosing a library image inserts it into the draft.
+- The uploader or community staff can remove a listing. This removes it from favourites too. Existing posts, comments and messages keep the image. Deleting a message leaves the listing intact. Each use keeps the file until the last use ends.
 
 ### Embeds
 
@@ -271,7 +279,7 @@ Room and staff actions use the current permissions when the change is saved. The
 Raphael decided on 2026-11-08 that "a deleted user's posts should actually just go". A removed user's posts, comments and messages are deleted, and their text is cleared.
 
 - The account row stays under a "removed-" name, so records that name it stay valid.
-- Their password, picture, bio, sessions and push subscriptions are deleted.
+- Their password, picture, bio, sessions, push subscriptions, GIF listings and GIF favourites are deleted.
 - Their current and pending email addresses, verification date and last digest date are erased. This also applies to accounts already removed. Keeping references to an account does not require its email details. A new account may use either address with an invitation.
 - Rooms they owned pass to new owners by seniority.
 - Open reports about their content are closed.
@@ -492,6 +500,12 @@ These decisions came from a security audit (2026-11-08).
 - The server never lists a directory of the app's files.
 
 ## Record
+
+- **Community library.** The name covers still images and animated GIFs. The editor keeps the familiar GIF shortcut so members can find the picker.
+
+- **Still images in GIFs.** The library now accepts every image format Sweet supports. The first version accepted only animated GIFs. The name stays the same so members know where to find reactions and memes.
+
+- **Sending GIFs in chat.** Choosing a GIF now sends it directly so a quick reply takes one tap. Previously every editor added it to the draft.
 
 - **Link preview players (2026-11-19).** A link preview card for a page that gives a player has a play button, and the player loads in a frame only when it is pressed. This ends the deferral of 2026-11-10. Any page that names a player gets one, with no list of sites, so that PeerTube and other software on any domain work and no vendor needs its own rule. The Embeds section holds the rules and the remaining risk.
 

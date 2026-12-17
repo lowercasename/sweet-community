@@ -199,3 +199,8 @@ func DeleteGroup(a Actor, g Group) bool { return a.Role == Owner && g.Kind != Ki
 func Leave(a Actor, g Group) bool {
 	return a.member() && a.Role != Owner && g.Kind != KindRoot && g.Visibility != "open"
 }
+
+// ShareGIF prevents a reader from listing someone else's private upload.
+func ShareGIF(a Actor, uploader string) bool { return a.member() && a.ID == uploader }
+
+func RemoveGIF(a Actor, uploader string) bool { return ShareGIF(a, uploader) || a.staff() }

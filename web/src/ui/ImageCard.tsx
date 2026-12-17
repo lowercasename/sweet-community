@@ -1,3 +1,5 @@
+import type { UploadedImage } from '../api'
+import { ShareGif } from '../components/GifPicker'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import { Textarea } from './Textarea'
@@ -5,9 +7,10 @@ import { Textarea } from './Textarea'
 /** Maximum alt text length. Mastodon allows 1500, Bluesky 2000, X 1000. */
 export const ALT_MAX = 1500
 
-const PLACEHOLDER = 'Describe this image for people using screen readers.'
+const ALT_LABEL = 'Describe this image for people using screen readers.'
 
 interface ImageCardProps {
+  shareableImage?: UploadedImage
   src: string
   alt: string
   onAltChange: (alt: string) => void
@@ -39,6 +42,7 @@ interface ImageCardProps {
  * upload or its failure takes the place of the alt text field.
  */
 export function ImageCard({
+  shareableImage,
   src,
   alt,
   onAltChange,
@@ -54,11 +58,11 @@ export function ImageCard({
   const percent = Math.round((upload?.progress ?? 0) * 100)
   return (
     <div
-      className={`image-card flex items-stretch gap-2 border border-line bg-field p-2 ${first ? 'rounded-t-[4px]' : ''} ${last ? 'rounded-b-[4px]' : ''} ${ring}`}
+      className={`image-card flex items-start gap-2 border border-line bg-field p-2 ${first ? 'rounded-t-[4px]' : ''} ${last ? 'rounded-b-[4px]' : ''} ${ring}`}
     >
       {grip && (
         <span
-          className="flex cursor-grab items-center text-mute hover:text-ink"
+          className="flex h-11 cursor-grab items-center text-mute hover:text-ink"
           title="Drag to move"
           data-drag-handle
           contentEditable={false}
@@ -66,10 +70,10 @@ export function ImageCard({
           <Icon name="grip" />
         </span>
       )}
-      <img className="m-0 h-20 w-20 shrink-0 rounded-[4px] object-cover" src={src} alt={alt} draggable={false} />
-      <span className="min-w-0 flex-1">
+      <img className="m-0 size-11 shrink-0 rounded-[4px] object-cover" src={src} alt={alt} draggable={false} />
+      <span className="flex min-h-11 min-w-0 flex-1 items-center">
         {upload?.failed != null ? (
-          <span className="flex h-full flex-col items-start justify-center gap-2">
+          <span className="flex w-full flex-col items-start justify-center gap-2">
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium text-sweet">Failed to upload</span>
               {upload.failed && <span className="text-sm text-mute">{upload.failed}</span>}
@@ -79,7 +83,7 @@ export function ImageCard({
             </Button>
           </span>
         ) : upload?.progress != null ? (
-          <span className="flex h-full flex-col justify-center gap-2">
+          <span className="flex w-full flex-col justify-center gap-2">
             <span className="text-sm text-mute">Uploading… {percent}%</span>
             <span
               role="progressbar"
@@ -99,16 +103,19 @@ export function ImageCard({
           <Textarea
             value={alt}
             onChange={onAltChange}
-            placeholder={PLACEHOLDER}
+            label={ALT_LABEL}
+            placeholder="Description"
+            grow
             maxLength={ALT_MAX}
-            rows={3}
+            rows={1}
             onSubmit={onAltEnter}
           />
         )}
       </span>
-      {onRemove && (
-        <span className="self-start">
-          <Button variant="ghost" icon="remove" label="Remove image" onClick={onRemove} />
+      {(shareableImage || onRemove) && (
+        <span className="flex h-11 shrink-0 items-center *:size-[34px] pointer-coarse:*:size-11">
+          {shareableImage && <ShareGif image={shareableImage} />}
+          {onRemove && <Button variant="ghost" icon="remove" label="Remove image" onClick={onRemove} />}
         </span>
       )}
     </div>

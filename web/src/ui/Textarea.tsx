@@ -5,6 +5,8 @@ interface TextareaProps {
   autoFocus?: boolean
   maxLength?: number
   rows?: number
+  grow?: boolean
+  label?: string
   readOnly?: boolean
   /** Enter (without Shift) calls this instead of inserting a newline. */
   onSubmit?: () => void
@@ -20,13 +22,16 @@ export function Textarea({
   autoFocus,
   maxLength,
   rows = 2,
+  grow,
+  label,
   readOnly,
   onSubmit,
   onCancel,
 }: TextareaProps) {
   return (
     <textarea
-      className="w-full resize-none rounded-[4px] border border-input bg-card px-3 py-1.5 text-ink transition-colors placeholder:text-mute focus:border-pink focus:outline-none"
+      aria-label={label}
+      className={`${grow ? 'field-sizing-content max-h-32' : ''} w-full resize-none rounded-[4px] border border-input bg-card px-3 py-1.5 text-ink transition-colors placeholder:text-mute focus:border-pink focus:outline-none`}
       value={value}
       placeholder={placeholder}
       autoFocus={autoFocus}

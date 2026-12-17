@@ -24,6 +24,7 @@ interface ButtonProps {
   current?: boolean
   /** Accessible name. Required when the button has no text. */
   label?: string
+  tooltipPlacement?: 'top' | 'bottom'
   icon?: IconName
   /** A small number shown after the icon, as old Sweet's post toolbar showed comment counts. Hidden when 0. */
   count?: number
@@ -122,6 +123,7 @@ export function Button({
   pressed,
   current,
   label,
+  tooltipPlacement,
   icon,
   count,
   dot = false,
@@ -136,7 +138,7 @@ export function Button({
   // A button with no text uses the label as its accessible name, whether or not a count is shown.
   const wordless = children === undefined && label !== undefined
   // A button with no text shows its name in a tooltip.
-  const tip = useTooltip(label ?? '', wordless)
+  const tip = useTooltip(label ?? '', wordless, tooltipPlacement)
   return (
     <>
       <button

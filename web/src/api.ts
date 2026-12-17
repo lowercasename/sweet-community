@@ -934,3 +934,17 @@ export function setPostPinned(id: string, pinned: boolean): Promise<Post> {
 export function updateMessage(id: string, bodyHtml: string): Promise<Message> {
   return request<Message>(`/api/messages/${encodeURIComponent(id)}`, json('PUT', { body_html: bodyHtml }))
 }
+
+export interface CommunityGIF extends UploadedImage {
+  name: string
+  tags: string
+  favourite: boolean
+  can_remove: boolean
+}
+
+export const listGIFs = () => request<{ gifs: CommunityGIF[] }>('/api/gifs')
+export const shareGIF = (id: string, name: string, tags: string) =>
+  request<void>('/api/gifs/' + id, json('POST', { name, tags }))
+export const removeGIF = (id: string) => request<void>('/api/gifs/' + id, { method: 'DELETE' })
+export const favouriteGIF = (id: string, value: boolean) =>
+  request<void>('/api/gifs/' + id + '/favourite', { method: value ? 'PUT' : 'DELETE' })

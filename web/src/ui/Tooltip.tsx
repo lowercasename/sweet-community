@@ -17,7 +17,7 @@ import {
 /**
  * A tooltip for a control whose name is not visible, such as a collapsed nav
  * item, an icon button or a menu trigger. The tooltip shows the name on hover
- * or keyboard focus. It is positioned by Floating UI and portalled to the body.
+ * or keyboard focus. Floating UI positions it inside the nearest dialog or the body.
  * The browser's title attribute is not used because it is slow and unstyled.
  * The control passes `ref` to its element, spreads `props` onto it (passing its
  * own handlers through `props` so they are merged), and renders `tooltip` next
@@ -30,6 +30,7 @@ export function useTooltip(label: string, enabled: boolean, placement: Placement
     open: open && enabled,
     onOpenChange: setOpen,
     placement,
+    strategy: 'fixed',
     middleware: [offset(6), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
   })
@@ -38,12 +39,13 @@ export function useTooltip(label: string, enabled: boolean, placement: Placement
   const dismiss = useDismiss(context, { enabled })
   const role = useRole(context, { enabled, role: 'tooltip' })
   const { getReferenceProps, getFloatingProps } = useInteractions([hover, focus, dismiss, role])
+  const dialog = context.elements.domReference?.closest('dialog')
   const tooltip: ReactNode = open && enabled && (
-    <FloatingPortal>
+    <FloatingPortal root={dialog ?? undefined}>
       <div
         ref={refs.setFloating}
         style={floatingStyles}
-        className={`z-50 rounded-[4px] bg-ink px-2 py-1 text-xs font-medium text-paper ${wide ? 'max-w-64' : 'whitespace-nowrap'}`}
+        className={`z-50 rounded-[4px] bg-ink px-2 py-1 text-xs font-medium text-paper ${wide || dialog ? 'max-w-64 [overflow-wrap:anywhere]' : 'whitespace-nowrap'}`}
         {...getFloatingProps()}
       >
         {label}

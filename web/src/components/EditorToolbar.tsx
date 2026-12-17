@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import type { CommunityGIF } from '../api'
+import { GifPicker } from './GifPicker'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { Button, EmojiButton, FilePicker, LinkPopover, Row } from '../ui'
 import { useMediaQuery } from '../hooks/useLayout'
@@ -7,6 +10,7 @@ interface EditorToolbarProps {
   editor: Editor | null
   /** When set, an image button is shown and passes the chosen files to this callback. */
   onImage?: (files: File[]) => void
+  gif?: { send?: boolean; disabled?: boolean; onPick: (gif: CommunityGIF) => void }
   /** Whether the link panel is open. The editor opens it on Mod+K too. */
   linkOpen: boolean
   onLinkOpenChange: (open: boolean) => void
@@ -35,7 +39,8 @@ export function saveLink(editor: Editor, address: string) {
  * The Bold, Italic and Link buttons, the image button when `onImage` is set, and the emoji button. All editors use these controls. Chat shows them when its tools are open. The emoji button is shown only on a device with a mouse or
  * trackpad, because a phone's keyboard has emoji.
  */
-export function EditorToolbar({ editor, onImage, linkOpen, onLinkOpenChange }: EditorToolbarProps) {
+export function EditorToolbar({ editor, onImage, gif, linkOpen, onLinkOpenChange }: EditorToolbarProps) {
+  const [showGIFs, setShowGIFs] = useState(false)
   const pointer = useMediaQuery('(pointer: fine)')
   const active = useEditorState({
     editor,
@@ -81,6 +86,22 @@ export function EditorToolbar({ editor, onImage, linkOpen, onLinkOpenChange }: E
         }}
       />
       {onImage && <FilePicker accept={IMAGE_ACCEPT} icon="image" label="Add images" multiple onPick={onImage} />}
+      {gif && (
+        <Button variant="ghost" disabled={gif.disabled} onClick={() => setShowGIFs(true)}>
+          GIF
+        </Button>
+      )}
+      {gif && showGIFs && (
+        <GifPicker
+          send={gif.send}
+          disabled={gif.disabled}
+          onClose={() => setShowGIFs(false)}
+          onPick={(item) => {
+            setShowGIFs(false)
+            gif.onPick(item)
+          }}
+        />
+      )}
       {pointer && <EmojiButton onPick={(emoji) => editor.chain().focus().insertContent(emoji).run()} />}
     </Row>
   )
