@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.10.3 (2026-12-17)
+
+- Recover push subscriptions and log delivery outcomes for each device
+
 ## v1.10.2 (2026-11-19)
 
 - Add click-to-load players to link preview cards
