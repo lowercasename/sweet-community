@@ -81,7 +81,7 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 		if err := qtx.CreateShare(ctx, store.CreateShareParams{MessageID: messageID.String(), CommentID: commentID.String()}); err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
-		messageRow, err := qtx.GetMessage(ctx, messageID.String())
+		m, entries, err := sentMessage(r, qtx, Group{ID: dest.ID, Kind: dest.Kind}, messageID.String(), author.ID, "", "", now)
 		if err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
@@ -89,13 +89,9 @@ func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
-		m, c := wireMessage(messageRow), wireComment(commentRow)
-		told, err := notifyMessage(r, qtx, Group{ID: dest.ID, Kind: dest.Kind}, author.ID, "", m.ID, "", now)
-		if err != nil {
-			return nil, nil, http.StatusInternalServerError, err
-		}
-		entries := append([]events.Entry{{Kind: "message", Payload: &m}, {Kind: "comment", Payload: &c}}, told...)
-		response := map[string]any{"message": forViewer(destActor, &m, Settings{}), "comment": forViewer(sourceActor, &c, Settings{})}
+		c := wireComment(commentRow)
+		entries = append(entries, events.Entry{Kind: "comment", Payload: &c})
+		response := map[string]any{"message": forViewer(destActor, m, Settings{}), "comment": forViewer(sourceActor, &c, Settings{})}
 		return entries, response, http.StatusCreated, nil
 	})
 }

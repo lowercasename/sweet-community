@@ -130,11 +130,7 @@ func (s *Server) messagesBefore(ctx context.Context, a perm.Actor, groupID strin
 	if err != nil {
 		return nil, nil, err
 	}
-	msgs := make([]Message, 0, len(rows))
-	for _, row := range rows {
-		msgs = append(msgs, viewedMessage(a, store.GetMessageRow(row)))
-	}
-	msgs, next := page(msgs, limit, messagePosition)
+	msgs, next := messagePage(a, rows, limit)
 	return msgs, next, nil
 }
 
@@ -145,12 +141,18 @@ func (s *Server) messagesFrom(ctx context.Context, a perm.Actor, groupID string,
 	if err != nil {
 		return nil, nil, err
 	}
+	msgs, next := messagePage(a, rows, limit)
+	return msgs, next, nil
+}
+
+// messagePage builds the viewer's page of up to limit messages from up to limit+1 rows of a message list query, and
+// the cursor for the next page in the same direction.
+func messagePage[R store.ListMessagesRow | store.ListMessagesFromRow](a perm.Actor, rows []R, limit int) ([]Message, *string) {
 	msgs := make([]Message, 0, len(rows))
 	for _, row := range rows {
 		msgs = append(msgs, viewedMessage(a, store.GetMessageRow(row)))
 	}
-	msgs, next := page(msgs, limit, messagePosition)
-	return msgs, next, nil
+	return page(msgs, limit, messagePosition)
 }
 
 func viewedMessage(a perm.Actor, row store.GetMessageRow) Message {
@@ -207,17 +209,28 @@ func (s *Server) createMessage(w http.ResponseWriter, r *http.Request) {
 		if status, err := recordUses(r.Context(), qtx, "message", id.String(), author.ID, clean); err != nil {
 			return nil, nil, status, err
 		}
-		row, err := qtx.GetMessage(r.Context(), id.String())
+		m, entries, err := sentMessage(r, qtx, g, id.String(), author.ID, answered, clean, now)
 		if err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
-		m := wireMessage(row)
-		told, err := notifyMessage(r, qtx, g, author.ID, answered, m.ID, clean, now)
-		if err != nil {
-			return nil, nil, 500, err
-		}
-		return append([]events.Entry{{Kind: "message", Payload: &m}}, told...), &m, http.StatusCreated, nil
+		return entries, m, http.StatusCreated, nil
 	})
+}
+
+// sentMessage re-reads a message that a handler has just written, and notifies the chat of it. It returns the
+// message, and its events: the message, then the notifications. answered is the author of the message it replies to,
+// or empty. createMessage and sharePost send their messages with it.
+func sentMessage(r *http.Request, qtx *store.Queries, g Group, id, author, answered, body string, now int64) (*Message, []events.Entry, error) {
+	row, err := qtx.GetMessage(r.Context(), id)
+	if err != nil {
+		return nil, nil, err
+	}
+	m := wireMessage(row)
+	told, err := notifyMessage(r, qtx, g, author, answered, m.ID, body, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &m, append([]events.Entry{{Kind: "message", Payload: &m}}, told...), nil
 }
 
 // deleteMessage deletes a message. perm.DeleteMessage decides who may. removeMessage does the deletion.
