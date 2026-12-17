@@ -118,6 +118,14 @@ func TestDigestGoesToTheAwayWithSomethingToTell(t *testing.T) {
 	if err := f.q.CreateComment(f.ctx, store.CreateCommentParams{ID: uuid.NewString(), PostID: mine, AuthorID: mo, BodyHtml: "<p>r</p>", BodyText: "r", CreatedAt: f.ms(-3 * day)}); err != nil {
 		t.Fatal(err)
 	}
+	// Mo also shared kit's post in Home chat. The share's comment is not a reply.
+	shared := uuid.NewString()
+	if err := f.q.CreateComment(f.ctx, store.CreateCommentParams{ID: shared, PostID: mine, AuthorID: mo, CreatedAt: f.ms(-3 * day)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.CreateShare(f.ctx, store.CreateShareParams{MessageID: f.message(perm.Root, mo, 3*day), CommentID: shared}); err != nil {
+		t.Fatal(err)
+	}
 	f.person("sam", 2*day, 2*day, true)
 	_ = jo
 	// Two conversations have messages kit has not read, and one has messages kit has read. Two are counted. Room chat is not counted.
@@ -226,9 +234,11 @@ func (f *fixture) conversation(a, b string) string {
 	return id
 }
 
-func (f *fixture) message(group, author string, ago time.Duration) {
+func (f *fixture) message(group, author string, ago time.Duration) string {
 	f.t.Helper()
-	if err := f.q.CreateMessage(f.ctx, store.CreateMessageParams{ID: uuid.NewString(), GroupID: group, AuthorID: author, BodyHtml: "<p>m</p>", BodyText: "m", CreatedAt: f.ms(-ago)}); err != nil {
+	id := uuid.NewString()
+	if err := f.q.CreateMessage(f.ctx, store.CreateMessageParams{ID: id, GroupID: group, AuthorID: author, BodyHtml: "<p>m</p>", BodyText: "m", CreatedAt: f.ms(-ago)}); err != nil {
 		f.t.Fatal(err)
 	}
+	return id
 }

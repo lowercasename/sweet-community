@@ -150,7 +150,7 @@ A post's Share in chat action puts the post into a chat, so people can talk abou
 - The message shows the post as it is now, not a copy. An edit shows in the message, and a deleted post leaves a note that it is unavailable. The message shows the post's author, the start of the post in its own layout and order, and "View post". The start is cut at a fixed height, so an image can be cut part way, and it fades only when the post continues. The whole card opens the post, and nothing inside it can be clicked or focused. Reading the card does not mark the post's comments as read.
 - Opening a shared post shows it in the posts pane beside the chat, so the chat stays where it is. On a phone the view switches to Posts. A chat with no posts pane opens the post's own page.
 - Neither the message nor the comment can be edited, because neither has text. Deleting the message deletes its comment, however it is deleted: with its delete button, through a report, by removing its author or by deleting its room. The comment can be deleted on its own, and the message stays. Other comments and other shares are not affected. A report of either says what it is.
-- The message notifies the chat as any message does. The comment notifies nobody, because one action does not notify twice. It does not make the sharer follow the post. It counts as a comment for the comment count and the unread dot.
+- The message notifies the chat as any message does. The comment notifies nobody, because one action does not notify twice. The weekly digest does not count it as a reply, for the same reason. It does not make the sharer follow the post. It counts as a comment for the comment count and the unread dot.
 
 ## Reactions
 

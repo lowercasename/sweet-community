@@ -32,9 +32,11 @@ WHERE (p.group_id = sqlc.arg(root) OR (g.kind = 'group' AND g.visibility = 'open
   AND p.deleted_at IS NULL AND p.author_id != sqlc.arg(user_id) AND p.created_at > sqlc.arg(since);
 
 -- name: CountRepliesSince :one
--- Counts other users' live comments on the user's posts since a time.
+-- Counts other users' live comments on the user's posts since a time. A share's comment is not counted, because it
+-- notifies nobody.
 SELECT COUNT(*) FROM comments c JOIN posts p ON p.id = c.post_id
-WHERE p.author_id = sqlc.arg(user_id) AND c.author_id != sqlc.arg(user_id) AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND c.created_at > sqlc.arg(since);
+WHERE p.author_id = sqlc.arg(user_id) AND c.author_id != sqlc.arg(user_id) AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND c.created_at > sqlc.arg(since)
+  AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id);
 
 -- name: ListJoinedSince :many
 -- Users who joined the community since a time, excluding the user.

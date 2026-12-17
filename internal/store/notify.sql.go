@@ -55,6 +55,7 @@ func (q *Queries) CountHomePostsSince(ctx context.Context, arg CountHomePostsSin
 const countRepliesSince = `-- name: CountRepliesSince :one
 SELECT COUNT(*) FROM comments c JOIN posts p ON p.id = c.post_id
 WHERE p.author_id = ?1 AND c.author_id != ?1 AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND c.created_at > ?2
+  AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.comment_id = c.id)
 `
 
 type CountRepliesSinceParams struct {
@@ -62,7 +63,8 @@ type CountRepliesSinceParams struct {
 	Since  int64
 }
 
-// Counts other users' live comments on the user's posts since a time.
+// Counts other users' live comments on the user's posts since a time. A share's comment is not counted, because it
+// notifies nobody.
 func (q *Queries) CountRepliesSince(ctx context.Context, arg CountRepliesSinceParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countRepliesSince, arg.UserID, arg.Since)
 	var count int64
