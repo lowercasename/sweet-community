@@ -55,28 +55,41 @@ WHERE m.user_id = sqlc.arg(user_id) AND m.hidden_at IS NULL
 -- name: SetDigestSentAt :exec
 UPDATE users SET digest_sent_at = sqlc.arg(sent_at) WHERE id = sqlc.arg(id);
 
--- name: CreatePushSubscription :exec
+-- name: CreatePushSubscription :execrows
+-- Only an explicit opt-in can move a browser to another account.
 INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(endpoint), sqlc.arg(p256dh), sqlc.arg(auth), sqlc.arg(created_at))
+SELECT sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(endpoint), sqlc.arg(p256dh), sqlc.arg(auth), sqlc.arg(created_at)
+WHERE NOT EXISTS (
+    SELECT 1 FROM push_subscriptions p WHERE p.endpoint = sqlc.arg(endpoint)
+    AND (p.expired_at > 0 OR (CAST(sqlc.arg(recover_only) AS INTEGER) = 1 AND p.user_id != sqlc.arg(user_id)))
+)
+AND (CAST(sqlc.arg(recover_only) AS INTEGER) = 0 OR (
+    SELECT count(*) FROM push_subscriptions p
+    WHERE p.user_id = sqlc.arg(user_id) AND p.expired_at = 0 AND p.endpoint != sqlc.arg(endpoint)
+) < CAST(sqlc.arg(device_limit) AS INTEGER))
 ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at;
 
 -- name: DeletePushSubscription :exec
--- A device subscription is deleted by its owner, or by the sender when the push service reports it as gone.
-DELETE FROM push_subscriptions WHERE endpoint = sqlc.arg(endpoint) AND (sqlc.arg(user_id) = '' OR user_id = sqlc.arg(user_id));
+-- Only the owner can remove a subscription.
+DELETE FROM push_subscriptions WHERE expired_at = 0 AND endpoint = sqlc.arg(endpoint) AND user_id = sqlc.arg(user_id);
+
+-- name: ExpirePushSubscription :exec
+UPDATE push_subscriptions SET expired_at = ?, p256dh = '', auth = ''
+WHERE id = ? AND user_id = ? AND p256dh = ? AND auth = ?;
 
 -- name: ListPushSubscriptions :many
-SELECT id, user_id, endpoint, p256dh, auth, created_at FROM push_subscriptions WHERE user_id = sqlc.arg(user_id);
+SELECT * FROM push_subscriptions WHERE expired_at = 0 AND user_id = sqlc.arg(user_id);
 
 -- name: DeleteUserPushSubscriptions :exec
 DELETE FROM push_subscriptions WHERE user_id = sqlc.arg(user_id);
 
 -- name: TrimPushSubscriptions :exec
--- Keeps a user's newest subscriptions and deletes the rest.
+-- Keep expired subscriptions separately so adding a device cannot immediately restore a rejected endpoint.
 DELETE FROM push_subscriptions WHERE push_subscriptions.user_id = sqlc.arg(user_id) AND push_subscriptions.id NOT IN (
-    SELECT newest.id FROM push_subscriptions AS newest WHERE newest.user_id = sqlc.arg(user_id)
-    ORDER BY newest.created_at DESC, newest.id DESC LIMIT sqlc.arg(keep)
+    SELECT newest.id FROM push_subscriptions AS newest WHERE newest.user_id = sqlc.arg(user_id) AND (newest.expired_at = 0) = (push_subscriptions.expired_at = 0)
+    ORDER BY newest.expired_at DESC, newest.created_at DESC, newest.id DESC LIMIT sqlc.arg(keep)
 );
 
 -- name: GetCurrentPushSubscription :one
-SELECT id, user_id, endpoint, p256dh, auth, created_at FROM push_subscriptions
-WHERE id = ? AND user_id = ?;
+SELECT * FROM push_subscriptions
+WHERE expired_at = 0 AND id = ? AND user_id = ?;

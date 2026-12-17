@@ -37,6 +37,7 @@ type PushSubscription struct {
 	P256dh    string
 	Auth      string
 	CreatedAt int64
+	ExpiredAt int64
 }
 
 type Setting struct {

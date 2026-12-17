@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMySettings, useSetMySettings } from '../data/hooks'
-import { pushState, turnPushOff, turnPushOn, type PushState } from '../push'
+import { useDevicePush } from '../push'
 import { ActionRow, ActionRows, Alert, Button, Card, Heading, Stack, Select } from '../ui'
 
 /**
@@ -17,17 +17,7 @@ export function NotificationsCard({ title = 'Notifications' }: { title?: string 
   const [overDigest, setOverDigest] = useState(false)
   const [overDevice, setOverDevice] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [device, setDevice] = useState<PushState | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void pushState().then((s) => {
-      if (!cancelled) setDevice(s)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const { device, toggleDevice, error: deviceError } = useDevicePush()
 
   const run = async (which: string, fn: () => Promise<void>) => {
     setWorking(which)
@@ -42,25 +32,24 @@ export function NotificationsCard({ title = 'Notifications' }: { title?: string 
   }
   const digestOn = settings?.digest === 'weekly'
   const toggleDigest = () => run('digest', () => setSettings({ digest: digestOn ? 'off' : 'weekly' }))
-  const toggleDevice = () =>
-    run('device', async () => {
-      setDevice(await (device === 'on' ? turnPushOff() : turnPushOn()))
-    })
-  // Why this device cannot be notified, when it cannot. The row then shows this and no button.
+  // Only devices that can subscribe show the button.
   const deviceReason =
-    device === 'unsupported'
-      ? 'This browser cannot show notifications.'
-      : device === 'install-first'
-        ? 'On an iPhone or iPad, add Sweet to your home screen first, then come back here.'
-        : device === 'denied'
-          ? 'This browser is blocking notifications from Sweet. Allow them in its site settings, then come back here.'
-          : null
+    device === 'renew'
+      ? 'Turn on notifications again to receive alerts on this device.'
+      : device === 'unsupported'
+        ? 'This browser cannot show notifications.'
+        : device === 'install-first'
+          ? 'On an iPhone or iPad, add Sweet to your home screen first, then come back here.'
+          : device === 'denied'
+            ? 'This browser is blocking notifications from Sweet. Allow them in its site settings, then come back here.'
+            : null
 
   return (
     <Card>
       <Stack gap={2}>
         <Heading level={2}>{title}</Heading>
         {error && <Alert tone="error">{error.message}</Alert>}
+        {deviceError && <Alert tone="error">{deviceError.message}</Alert>}
         {problem && <Alert tone="error">{problem}</Alert>}
         <ActionRows>
           <ActionRow
@@ -87,14 +76,14 @@ export function NotificationsCard({ title = 'Notifications' }: { title?: string 
           <ActionRow
             title="Push notifications"
             action={
-              (device === 'on' || device === 'off') && (
+              (device === 'on' || device === 'off' || device === 'renew') && (
                 <Button
                   variant="ghost"
                   icon={device === 'on' ? (overDevice ? 'bell-off' : 'bell-ring') : 'bell'}
                   pressed={device === 'on'}
                   disabled={working !== null}
                   busy={working === 'device'}
-                  onClick={() => void toggleDevice()}
+                  onClick={() => void run('device', toggleDevice)}
                   onHoverChange={setOverDevice}
                   labels={['Notify this device', 'Notifying this device', 'Stop notifying this device']}
                 >

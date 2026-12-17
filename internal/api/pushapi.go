@@ -8,16 +8,29 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"sweet/internal/store"
 
 	"sweet/internal/db"
 	"sweet/internal/perm"
 	"sweet/internal/push"
+	"sweet/internal/store"
 )
+
+// A tab can still show the previous account after a sign-in in another tab.
+func pushAccount(w http.ResponseWriter, r *http.Request, account string) (string, bool) {
+	me, _ := userFrom(r.Context())
+	if account != "" && account != me.ID {
+		writeErr(w, http.StatusForbidden, "The signed-in account changed. Reload this page.")
+		return "", false
+	}
+	return me.ID, true
+}
 
 // pushKey is `GET /api/push/key`. It returns the instance's public VAPID key,
 // which the browser needs to subscribe. It returns 404 while push is not set up.
 func (s *Server) pushKey(w http.ResponseWriter, r *http.Request) {
+	if _, ok := pushAccount(w, r, r.URL.Query().Get("account")); !ok {
+		return
+	}
 	if s.PushKey == "" {
 		writeErr(w, http.StatusNotFound, "Push is not set up on this server")
 		return
@@ -30,7 +43,9 @@ func (s *Server) pushKey(w http.ResponseWriter, r *http.Request) {
 // provides it.
 func (s *Server) subscribePush(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Endpoint string `json:"endpoint"`
+		Mode     push.RegistrationMode `json:"mode"`
+		Account  string                `json:"account"`
+		Endpoint string                `json:"endpoint"`
 		Keys     struct {
 			P256dh string `json:"p256dh"`
 			Auth   string `json:"auth"`
@@ -41,9 +56,31 @@ func (s *Server) subscribePush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "This browser's notification service is not supported")
 		return
 	}
-	me, _ := userFrom(r.Context())
-	if err := push.Subscribe(r.Context(), s.DB, me.ID, push.Subscription{Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth}, db.Now()); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	uid, ok := pushAccount(w, r, in.Account)
+	if !ok {
+		return
+	}
+	if in.Mode == "" {
+		in.Mode = push.Enable
+	} else if in.Account == "" {
+		writeErr(w, http.StatusBadRequest, "Missing account.")
+		return
+	}
+	if in.Mode != push.Check && in.Mode != push.Restore && in.Mode != push.Enable {
+		writeErr(w, http.StatusBadRequest, "Invalid notification setting.")
+		return
+	}
+	changed, err := push.Subscribe(r.Context(), s.DB, uid, push.Subscription{Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth}, db.Now(), in.Mode)
+	if errors.Is(err, push.ErrUnverified) {
+		writeErr(w, http.StatusConflict, "Turn on notifications again for this device.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save notification settings.")
+		return
+	}
+	if !changed {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
@@ -52,6 +89,7 @@ func (s *Server) subscribePush(w http.ResponseWriter, r *http.Request) {
 // unsubscribePush is `DELETE /api/push/subscriptions {endpoint}`.
 func (s *Server) unsubscribePush(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Account  string `json:"account"`
 		Endpoint string `json:"endpoint"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
@@ -59,8 +97,11 @@ func (s *Server) unsubscribePush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Bad request")
 		return
 	}
-	me, _ := userFrom(r.Context())
-	if err := push.Unsubscribe(r.Context(), s.DB, me.ID, in.Endpoint); err != nil {
+	uid, ok := pushAccount(w, r, in.Account)
+	if !ok {
+		return
+	}
+	if err := push.Unsubscribe(r.Context(), s.DB, uid, in.Endpoint); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -120,12 +161,18 @@ func (s *Server) pushAfterCommit(payloads []json.RawMessage, community string) {
 	}
 	for _, raw := range payloads {
 		var n Notification
-		if json.Unmarshal(raw, &n) != nil || n.ReadAt != nil {
-			// A notification that is already read (marked by a chat marker update) is not pushed.
+		if json.Unmarshal(raw, &n) != nil {
+			log.Print("push: result=failed reason=invalid_notification")
+			continue
+		}
+		prefix := push.LogPrefix(n.ID, n.ActivityCount, n.UserID)
+		if n.ReadAt != nil {
+			log.Printf("%s result=suppressed reason=read", prefix)
 			continue
 		}
 		body, path, tag, ok := pushWords(n)
 		if !ok {
+			log.Printf("%s result=suppressed reason=no_device_alert", prefix)
 			continue
 		}
 		title := community
@@ -134,7 +181,7 @@ func (s *Server) pushAfterCommit(payloads []json.RawMessage, community string) {
 		}
 		go func(uid string, p push.Payload) {
 			if err := s.Push.Tell(context.Background(), uid, p, func(ctx context.Context) (bool, error) { return s.pushAllowed(ctx, n) }); err != nil {
-				log.Printf("push: %v", err)
+				log.Printf("%s result=error error=%T", prefix, err)
 			}
 		}(n.UserID, push.Payload{ID: n.ID, Revision: n.ActivityCount, Scope: n.Scope, At: n.CreatedAt, Title: title, Body: body, URL: s.BaseURL + path, Tag: tag})
 	}

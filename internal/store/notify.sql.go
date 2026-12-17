@@ -70,43 +70,59 @@ func (q *Queries) CountRepliesSince(ctx context.Context, arg CountRepliesSincePa
 	return count, err
 }
 
-const createPushSubscription = `-- name: CreatePushSubscription :exec
+const createPushSubscription = `-- name: CreatePushSubscription :execrows
 INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6
+WHERE NOT EXISTS (
+    SELECT 1 FROM push_subscriptions p WHERE p.endpoint = ?3
+    AND (p.expired_at > 0 OR (CAST(?7 AS INTEGER) = 1 AND p.user_id != ?2))
+)
+AND (CAST(?7 AS INTEGER) = 0 OR (
+    SELECT count(*) FROM push_subscriptions p
+    WHERE p.user_id = ?2 AND p.expired_at = 0 AND p.endpoint != ?3
+) < CAST(?8 AS INTEGER))
 ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at
 `
 
 type CreatePushSubscriptionParams struct {
-	ID        string
-	UserID    string
-	Endpoint  string
-	P256dh    string
-	Auth      string
-	CreatedAt int64
+	ID          string
+	UserID      string
+	Endpoint    string
+	P256dh      string
+	Auth        string
+	CreatedAt   int64
+	RecoverOnly int64
+	DeviceLimit int64
 }
 
-func (q *Queries) CreatePushSubscription(ctx context.Context, arg CreatePushSubscriptionParams) error {
-	_, err := q.db.ExecContext(ctx, createPushSubscription,
+// Only an explicit opt-in can move a browser to another account.
+func (q *Queries) CreatePushSubscription(ctx context.Context, arg CreatePushSubscriptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createPushSubscription,
 		arg.ID,
 		arg.UserID,
 		arg.Endpoint,
 		arg.P256dh,
 		arg.Auth,
 		arg.CreatedAt,
+		arg.RecoverOnly,
+		arg.DeviceLimit,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deletePushSubscription = `-- name: DeletePushSubscription :exec
-DELETE FROM push_subscriptions WHERE endpoint = ?1 AND (?2 = '' OR user_id = ?2)
+DELETE FROM push_subscriptions WHERE expired_at = 0 AND endpoint = ?1 AND user_id = ?2
 `
 
 type DeletePushSubscriptionParams struct {
 	Endpoint string
-	UserID   interface{}
+	UserID   string
 }
 
-// A device subscription is deleted by its owner, or by the sender when the push service reports it as gone.
+// Only the owner can remove a subscription.
 func (q *Queries) DeletePushSubscription(ctx context.Context, arg DeletePushSubscriptionParams) error {
 	_, err := q.db.ExecContext(ctx, deletePushSubscription, arg.Endpoint, arg.UserID)
 	return err
@@ -121,9 +137,33 @@ func (q *Queries) DeleteUserPushSubscriptions(ctx context.Context, userID string
 	return err
 }
 
+const expirePushSubscription = `-- name: ExpirePushSubscription :exec
+UPDATE push_subscriptions SET expired_at = ?, p256dh = '', auth = ''
+WHERE id = ? AND user_id = ? AND p256dh = ? AND auth = ?
+`
+
+type ExpirePushSubscriptionParams struct {
+	ExpiredAt int64
+	ID        string
+	UserID    string
+	P256dh    string
+	Auth      string
+}
+
+func (q *Queries) ExpirePushSubscription(ctx context.Context, arg ExpirePushSubscriptionParams) error {
+	_, err := q.db.ExecContext(ctx, expirePushSubscription,
+		arg.ExpiredAt,
+		arg.ID,
+		arg.UserID,
+		arg.P256dh,
+		arg.Auth,
+	)
+	return err
+}
+
 const getCurrentPushSubscription = `-- name: GetCurrentPushSubscription :one
-SELECT id, user_id, endpoint, p256dh, auth, created_at FROM push_subscriptions
-WHERE id = ? AND user_id = ?
+SELECT id, user_id, endpoint, p256dh, auth, created_at, expired_at FROM push_subscriptions
+WHERE expired_at = 0 AND id = ? AND user_id = ?
 `
 
 type GetCurrentPushSubscriptionParams struct {
@@ -141,6 +181,7 @@ func (q *Queries) GetCurrentPushSubscription(ctx context.Context, arg GetCurrent
 		&i.P256dh,
 		&i.Auth,
 		&i.CreatedAt,
+		&i.ExpiredAt,
 	)
 	return i, err
 }
@@ -263,7 +304,7 @@ func (q *Queries) ListJoinedSince(ctx context.Context, arg ListJoinedSinceParams
 }
 
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
-SELECT id, user_id, endpoint, p256dh, auth, created_at FROM push_subscriptions WHERE user_id = ?1
+SELECT id, user_id, endpoint, p256dh, auth, created_at, expired_at FROM push_subscriptions WHERE expired_at = 0 AND user_id = ?1
 `
 
 func (q *Queries) ListPushSubscriptions(ctx context.Context, userID string) ([]PushSubscription, error) {
@@ -282,6 +323,7 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID string) ([]P
 			&i.P256dh,
 			&i.Auth,
 			&i.CreatedAt,
+			&i.ExpiredAt,
 		); err != nil {
 			return nil, err
 		}
@@ -328,8 +370,8 @@ func (q *Queries) SetUserSetting(ctx context.Context, arg SetUserSettingParams) 
 
 const trimPushSubscriptions = `-- name: TrimPushSubscriptions :exec
 DELETE FROM push_subscriptions WHERE push_subscriptions.user_id = ?1 AND push_subscriptions.id NOT IN (
-    SELECT newest.id FROM push_subscriptions AS newest WHERE newest.user_id = ?1
-    ORDER BY newest.created_at DESC, newest.id DESC LIMIT ?2
+    SELECT newest.id FROM push_subscriptions AS newest WHERE newest.user_id = ?1 AND (newest.expired_at = 0) = (push_subscriptions.expired_at = 0)
+    ORDER BY newest.expired_at DESC, newest.created_at DESC, newest.id DESC LIMIT ?2
 )
 `
 
@@ -338,7 +380,7 @@ type TrimPushSubscriptionsParams struct {
 	Keep   int64
 }
 
-// Keeps a user's newest subscriptions and deletes the rest.
+// Keep expired subscriptions separately so adding a device cannot immediately restore a rejected endpoint.
 func (q *Queries) TrimPushSubscriptions(ctx context.Context, arg TrimPushSubscriptionsParams) error {
 	_, err := q.db.ExecContext(ctx, trimPushSubscriptions, arg.UserID, arg.Keep)
 	return err

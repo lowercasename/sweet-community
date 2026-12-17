@@ -75,3 +75,17 @@ func TestLoadKeysMakesThemOnceAndKeepsThem(t *testing.T) {
 		t.Fatalf("keys changed: %+v then %+v", first, again)
 	}
 }
+
+func TestWebPushRejectsRedirects(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTemporaryRedirect) }))
+	defer service.Close()
+	private, public, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := WebPush{Keys: Keys{Public: public, Private: private}, Subscriber: "https://sweet.test"}
+	sub := Subscription{Endpoint: service.URL, P256dh: public, Auth: base64.RawURLEncoding.EncodeToString(make([]byte, 16))}
+	if _, err := sender.Send(context.Background(), sub, []byte("alert")); err != rejection(http.StatusTemporaryRedirect) {
+		t.Fatalf("redirect: %v", err)
+	}
+}

@@ -2,6 +2,7 @@ package push
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,14 +37,13 @@ func TestAllowedEndpoint(t *testing.T) {
 	}
 }
 
-// A user keeps at most MaxSubscriptions devices. Subscribing another device
-// deletes the oldest.
-func TestSubscribeKeepsTheNewestSubscriptions(t *testing.T) {
+func deviceDB(t *testing.T) *sql.DB {
+	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "push.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(func() { d.Close() })
 	ctx := context.Background()
 	if err := db.Migrate(ctx, d, os.DirFS("../../migrations")); err != nil {
 		t.Fatal(err)
@@ -51,9 +51,17 @@ func TestSubscribeKeepsTheNewestSubscriptions(t *testing.T) {
 	if _, err := d.Exec(`INSERT INTO users (id, username, created_at) VALUES ('u', 'kit', 0)`); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// A user keeps at most MaxSubscriptions devices. Subscribing another device
+// deletes the oldest.
+func TestSubscribeKeepsTheNewestSubscriptions(t *testing.T) {
+	d := deviceDB(t)
+	ctx := context.Background()
 	for i := 0; i <= MaxSubscriptions; i++ {
 		sub := Subscription{Endpoint: fmt.Sprintf("https://fcm.googleapis.com/fcm/send/%d", i), P256dh: "p", Auth: "a"}
-		if err := Subscribe(ctx, d, "u", sub, int64(i)); err != nil {
+		if _, err := Subscribe(ctx, d, "u", sub, int64(i), Enable); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,5 +76,65 @@ func TestSubscribeKeepsTheNewestSubscriptions(t *testing.T) {
 		if s.Endpoint == "https://fcm.googleapis.com/fcm/send/0" {
 			t.Fatal("the oldest subscription was kept")
 		}
+	}
+}
+
+func TestRecoveryCannotDisplaceAnActiveDevice(t *testing.T) {
+	d := deviceDB(t)
+	ctx := context.Background()
+	for i := 0; i < MaxSubscriptions; i++ {
+		sub := Subscription{Endpoint: fmt.Sprintf("https://web.push.apple.com/%d", i)}
+		if _, err := Subscribe(ctx, d, "u", sub, int64(i), Enable); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Subscribe(ctx, d, "u", Subscription{Endpoint: "https://web.push.apple.com/old"}, 20, Restore); err != ErrUnverified {
+		t.Fatalf("unexpected recovery at device limit: %v", err)
+	}
+}
+
+func TestExpirySurvivesReplacingADeviceAtTheLimit(t *testing.T) {
+	d := deviceDB(t)
+	ctx := context.Background()
+	old := Subscription{Endpoint: "https://web.push.apple.com/old", Auth: "secret", P256dh: "private"}
+	if _, err := Subscribe(ctx, d, "u", old, 0, Enable); err != nil {
+		t.Fatal(err)
+	}
+	p := Pusher{DB: d, Send: deliveryResult{gone: true}}
+	if err := p.Tell(ctx, "u", Payload{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxSubscriptions; i++ {
+		sub := Subscription{Endpoint: fmt.Sprintf("https://web.push.apple.com/%d", i)}
+		if _, err := Subscribe(ctx, d, "u", sub, int64(i+1), Enable); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Subscribe(ctx, d, "u", old, 21, Enable); err != ErrUnverified {
+		t.Fatalf("expired device accepted: %v", err)
+	}
+}
+
+func TestRecentExpiryOfAnOldDeviceIsRemembered(t *testing.T) {
+	d := deviceDB(t)
+	ctx := context.Background()
+	old := Subscription{Endpoint: "https://web.push.apple.com/old", Auth: "secret", P256dh: "private"}
+	if _, err := Subscribe(ctx, d, "u", old, 0, Enable); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= MaxSubscriptions; i++ {
+		if _, err := d.Exec("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,expired_at) VALUES (?, 'u', ?, '', '', ?, 1)", fmt.Sprint(i), fmt.Sprintf("https://web.push.apple.com/%d", i), i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := Pusher{DB: d, Send: deliveryResult{gone: true}}
+	if err := p.Tell(ctx, "u", Payload{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Subscribe(ctx, d, "u", Subscription{Endpoint: "https://web.push.apple.com/new"}, 20, Enable); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Subscribe(ctx, d, "u", old, 21, Restore); err != ErrUnverified {
+		t.Fatalf("forgot recent expiry: %v", err)
 	}
 }

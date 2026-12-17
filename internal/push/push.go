@@ -2,7 +2,7 @@
 // For a mention or a comment on the user's post, it sends a short message to
 // each device the user has subscribed. The browser's subscription is stored
 // as the browser describes it. A subscription the push service reports as
-// gone is deleted.
+// gone is excluded from delivery.
 package push
 
 import (
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/google/uuid"
 
+	"sweet/internal/db"
 	"sweet/internal/store"
 )
 
@@ -47,7 +49,7 @@ type Payload struct {
 
 // Sender delivers one payload to one device. gone is true when the push
 // service reports that the subscription no longer exists. The caller then
-// deletes the subscription.
+// marks the subscription as expired.
 type Sender interface {
 	Send(ctx context.Context, sub Subscription, data []byte) (gone bool, err error)
 }
@@ -94,6 +96,10 @@ type WebPush struct {
 	Subscriber string
 }
 
+type rejection int
+
+func (r rejection) Error() string { return fmt.Sprintf("push service answered %d", r) }
+
 func (w WebPush) Send(ctx context.Context, sub Subscription, data []byte) (bool, error) {
 	res, err := webpush.SendNotificationWithContext(ctx, data, &webpush.Subscription{
 		Endpoint: sub.Endpoint,
@@ -116,8 +122,8 @@ func (w WebPush) Send(ctx context.Context, sub Subscription, data []byte) (bool,
 	switch {
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
 		return true, nil
-	case res.StatusCode >= 400:
-		return false, fmt.Errorf("push service answered %d", res.StatusCode)
+	case res.StatusCode < 200 || res.StatusCode >= 300:
+		return false, rejection(res.StatusCode)
 	}
 	return false, nil
 }
@@ -131,16 +137,21 @@ type Pusher struct {
 	Timeout time.Duration
 }
 
-// Tell sends the payload to every device of the user and deletes the
-// subscriptions that are gone. Every device is tried, and then the errors
-// from the push service are returned joined.
+// LogPrefix identifies an alert without including its content.
+func LogPrefix(id string, revision int64, userID string) string {
+	return fmt.Sprintf("push: notification=%s revision=%d user=%s", id, revision, userID)
+}
+
+// Tell checks eligibility before each delivery and records the outcome for each device.
 func (p *Pusher) Tell(ctx context.Context, userID string, payload Payload, allowed func(context.Context) (bool, error)) error {
 	q := store.New(p.DB)
 	subs, err := q.ListPushSubscriptions(ctx, userID)
 	if err != nil {
 		return err
 	}
+	prefix := LogPrefix(payload.ID, payload.Revision, userID)
 	if len(subs) == 0 {
+		log.Printf("%s result=suppressed reason=no_subscription", prefix)
 		return nil
 	}
 	data, err := json.Marshal(payload)
@@ -152,39 +163,54 @@ func (p *Pusher) Tell(ctx context.Context, userID string, payload Payload, allow
 		timeout = 10 * time.Second
 	}
 	var errs []error
+	ineligible := false
 	for _, candidate := range subs {
+		host := "unknown"
+		if u, err := url.Parse(candidate.Endpoint); err == nil {
+			host = u.Hostname()
+		}
+		device := fmt.Sprintf("%s device=%s provider=%s", prefix, candidate.ID, host)
 		s, err := q.GetCurrentPushSubscription(ctx, store.GetCurrentPushSubscriptionParams{ID: candidate.ID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
+			log.Printf("%s result=suppressed reason=subscription_changed", device)
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if allowed != nil {
+		if allowed != nil && !ineligible {
 			ok, err := allowed(ctx)
 			if err != nil {
 				return err
 			}
-			if !ok {
-				return nil
-			}
+			ineligible = !ok
 		}
+		if ineligible {
+			log.Printf("%s result=suppressed reason=ineligible", device)
+			continue
+		}
+		log.Printf("%s result=attempt", device)
 		sctx, cancel := context.WithTimeout(ctx, timeout)
 		gone, err := p.Send.Send(sctx, Subscription{Endpoint: s.Endpoint, P256dh: s.P256dh, Auth: s.Auth}, data)
 		cancel()
 		if gone {
-			if err := q.DeletePushSubscription(ctx, store.DeletePushSubscriptionParams{Endpoint: s.Endpoint, UserID: userID}); err != nil {
+			log.Printf("%s result=gone", device)
+			if err := q.ExpirePushSubscription(ctx, store.ExpirePushSubscriptionParams{ExpiredAt: db.Now(), ID: s.ID, UserID: userID, P256dh: s.P256dh, Auth: s.Auth}); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
-		if err != nil {
-			// The endpoint's path identifies the device, so only its host is logged.
-			host := s.Endpoint
-			if u, perr := url.Parse(s.Endpoint); perr == nil {
-				host = u.Host
+		// Transport errors can contain the full subscription URL.
+		if err == nil {
+			log.Printf("%s result=accepted", device)
+		} else {
+			var status rejection
+			if errors.As(err, &status) {
+				log.Printf("%s result=rejected status=%d", device, int(status))
+			} else {
+				log.Printf("%s result=failed error=%T", device, err)
 			}
-			errs = append(errs, fmt.Errorf("%s: %w", host, err))
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -194,20 +220,52 @@ func (p *Pusher) Tell(ctx context.Context, userID string, payload Payload, allow
 // another device deletes the oldest subscription.
 const MaxSubscriptions = 10
 
-// Subscribe stores a device subscription for a user, replacing an older record with the same endpoint. The caller
-// checks the endpoint with AllowedEndpoint first.
-func Subscribe(ctx context.Context, d *sql.DB, userID string, sub Subscription, now int64) error {
+var ErrUnverified = errors.New("subscription needs confirmation")
+
+type RegistrationMode string
+
+const (
+	Check   RegistrationMode = "check"
+	Restore RegistrationMode = "restore"
+	Enable  RegistrationMode = "enable"
+)
+
+// Subscribe returns whether the registration changed. Only an explicit opt-in may switch accounts.
+func Subscribe(ctx context.Context, d *sql.DB, userID string, sub Subscription, now int64, mode RegistrationMode) (bool, error) {
+	q := store.New(d)
+	if mode != Enable {
+		rows, err := q.ListPushSubscriptions(ctx, userID)
+		if err != nil {
+			return false, err
+		}
+		for _, row := range rows {
+			if row.Endpoint == sub.Endpoint && row.P256dh == sub.P256dh && row.Auth == sub.Auth {
+				return false, nil
+			}
+		}
+		if mode == Check {
+			return false, ErrUnverified
+		}
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return err
+		return false, err
 	}
-	q := store.New(d)
-	if err := q.CreatePushSubscription(ctx, store.CreatePushSubscriptionParams{
-		ID: id.String(), UserID: userID, Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth, CreatedAt: now,
-	}); err != nil {
-		return err
+	params := store.CreatePushSubscriptionParams{
+		ID: id.String(), UserID: userID, Endpoint: sub.Endpoint,
+		P256dh: sub.P256dh, Auth: sub.Auth, CreatedAt: now, DeviceLimit: MaxSubscriptions,
 	}
-	return q.TrimPushSubscriptions(ctx, store.TrimPushSubscriptionsParams{UserID: userID, Keep: MaxSubscriptions})
+	if mode != Enable {
+		params.RecoverOnly = 1
+	}
+	changed, err := q.CreatePushSubscription(ctx, params)
+	if err != nil {
+		return false, err
+	}
+	if changed == 0 {
+		return false, ErrUnverified
+	}
+	return true, q.TrimPushSubscriptions(ctx, store.TrimPushSubscriptionsParams{UserID: userID, Keep: MaxSubscriptions})
 }
 
 // pushHosts are the push services of the browsers Sweet supports: Chrome and the other Chromium browsers, Firefox,

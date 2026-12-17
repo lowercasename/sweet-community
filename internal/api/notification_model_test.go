@@ -184,7 +184,7 @@ func TestPushRechecksEachDeviceSubscription(t *testing.T) {
 			_, uid := registerMember(t, ts, owner, "kit")
 			ctx := context.Background()
 			for _, endpoint := range []string{"https://fcm.googleapis.com/fcm/send/one", "https://fcm.googleapis.com/fcm/send/two"} {
-				if err := push.Subscribe(ctx, srv.DB, uid, push.Subscription{Endpoint: endpoint, P256dh: "p", Auth: "a"}, db.Now()); err != nil {
+				if _, err := push.Subscribe(ctx, srv.DB, uid, push.Subscription{Endpoint: endpoint, P256dh: "p", Auth: "a"}, db.Now(), push.Enable); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -310,4 +310,57 @@ func TestActivityGoesToTheUnreadEntry(t *testing.T) {
 	if len(ns) != 2 || ns[0]["id"] != "01000000-0000-7000-8000-000000000001" || ns[0]["read_at"] != nil {
 		t.Fatalf("activity did not go to the unread entry: %v", ns)
 	}
+}
+
+func TestPushRecovery(t *testing.T) {
+	ts, owner, srv := newTestServerWith(t)
+	kit, uid := registerMember(t, ts, owner, "kit")
+	path := "/api/push/subscriptions"
+	sub := map[string]any{"endpoint": "https://web.push.apple.com/phone", "keys": map[string]string{"auth": "secret", "p256dh": "key"}, "account": uid, "mode": "check"}
+	owner.mustStatus(403, "POST", path, sub)
+	kit.mustStatus(409, "POST", path, sub)
+	sub["mode"] = "restore"
+	kit.mustStatus(201, "POST", path, sub)
+	sub["mode"] = "check"
+	kit.mustStatus(200, "POST", path, sub)
+	sub["mode"] = "restore"
+	sub["account"] = owner.mustStatus(200, "GET", "/api/me", nil)["id"]
+	owner.mustStatus(409, "POST", path, sub)
+	rows, err := srv.q().ListPushSubscriptions(context.Background(), uid)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one subscription for kit: %v", err)
+	}
+}
+
+func TestPushRecoveryDoesNotRestoreExpiredDevice(t *testing.T) {
+	ts, owner, srv := newTestServerWith(t)
+	kit, uid := registerMember(t, ts, owner, "kit")
+	path := "/api/push/subscriptions"
+	sub := map[string]any{"endpoint": "https://web.push.apple.com/phone", "keys": map[string]string{"auth": "secret", "p256dh": "key"}}
+	kit.mustStatus(201, "POST", path, sub)
+	p := push.Pusher{DB: srv.DB, Send: pushSendFunc(func(context.Context, push.Subscription, []byte) (bool, error) { return true, nil })}
+	if err := p.Tell(context.Background(), uid, push.Payload{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sub["account"] = uid
+	sub["mode"] = "restore"
+	kit.mustStatus(409, "POST", path, sub)
+	sub["mode"] = "enable"
+	kit.mustStatus(409, "POST", path, sub)
+	sub["endpoint"] = "https://web.push.apple.com/new"
+	kit.mustStatus(201, "POST", path, sub)
+	rows, err := srv.q().ListPushSubscriptions(context.Background(), uid)
+	if err != nil || len(rows) != 1 || rows[0].Endpoint != sub["endpoint"] {
+		t.Fatal("expected only the new registration")
+	}
+}
+
+func TestPushRejectsActionsFromAStaleTab(t *testing.T) {
+	ts, owner, srv := newTestServerWith(t)
+	_, uid := registerMember(t, ts, owner, "kit")
+	srv.PushKey = "public"
+	owner.mustStatus(403, "GET", "/api/push/key?account="+uid, nil)
+	sub := map[string]any{"account": uid, "mode": "check", "endpoint": "https://web.push.apple.com/phone", "keys": map[string]string{"auth": "secret", "p256dh": "key"}}
+	owner.mustStatus(403, "POST", "/api/push/subscriptions", sub)
+	owner.mustStatus(403, "DELETE", "/api/push/subscriptions", sub)
 }

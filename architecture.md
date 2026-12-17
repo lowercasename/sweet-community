@@ -314,6 +314,12 @@ Unread dots show where unread content exists. The Notifications page records act
 
 **Device notifications** require permission on each device. Account preferences separately control device alerts for comments, mentions and replies, and private conversations. These delivery settings do not hide entries in Notifications or unread content dots.
 
+Sweet checks the browser's subscription when a signed-in user opens Sweet, returns to it or reconnects. A browser can keep a subscription that Sweet has lost. Sweet restores a missing registration only when permission remains granted and the browser remembers that account. Recovery must respect an opt-out. It cannot move a registration between accounts or displace another active device.
+
+A push service can reject a subscription that the browser still holds. Sweet remembers recent expirations so that it does not restore those subscriptions. If the subscription expired or Sweet cannot confirm its owner, Settings and Notifications offer a fresh subscription beside the device setting. This keeps the choice with the user without interrupting other activity. (Raphael, 2026-12-17.)
+
+Sweet records skipped alerts, delivery attempts and the push service's response to help diagnose missing alerts. These records exclude message content and subscription credentials. Acceptance by the push service does not confirm that the device displayed an alert. (Raphael, 2026-12-17.)
+
 A device alert holds the community name, the actor's username where appropriate, an action and a link. It contains no message or post text. Current access and preferences are checked before delivery. A device showing the relevant discussion suppresses alerts only for activity it has reached. Repeated alerts for one discussion replace the device's existing alert.
 
 **The weekly digest** goes to people who have not visited for seven days (2026-11-08). It was built before push, because it brings back people who have stopped visiting. It holds only counts, with no content and no images. One click turns it off.

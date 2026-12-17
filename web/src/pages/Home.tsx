@@ -11,6 +11,7 @@ import {
   useSettings,
   useUnreadPlaces,
 } from '../data/hooks'
+import { useDevicePush } from '../push'
 import { anyUnread } from '../data/notifications'
 import { StreamProvider } from '../hooks/StreamContext'
 import { useLayout } from '../hooks/useLayout'
@@ -78,6 +79,7 @@ interface HomeProps {
  * Members; naming another group swaps it.
  */
 export function Home({ me, onSignOut }: HomeProps) {
+  useDevicePush()
   const { layout, narrow, navExpanded, setLayout, toggleNav } = useLayout()
   const { groups, loading } = useGroups()
   const unread = useUnreadNotifications()

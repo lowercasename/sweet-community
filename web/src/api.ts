@@ -653,20 +653,24 @@ export function setMySettings(s: MySettingsUpdate): Promise<MySettings> {
 }
 
 /** Returns the server's public key for web push, or a 404 when push is not set up. */
-export function getPushKey(): Promise<{ key: string }> {
-  return request('/api/push/key')
+export function getPushKey(account: string): Promise<{ key: string }> {
+  return request('/api/push/key?account=' + encodeURIComponent(account))
 }
 
 /**
  * Registers this device's push subscription, as the browser describes it. The server stores it so that it can send
  * this device push notifications for mentions and replies.
  */
-export function subscribePush(sub: PushSubscriptionJSON): Promise<void> {
-  return request('/api/push/subscriptions', json('POST', sub))
+export function subscribePush(
+  sub: PushSubscriptionJSON,
+  account: string,
+  mode: 'check' | 'restore' | 'enable',
+): Promise<void> {
+  return request('/api/push/subscriptions', json('POST', { ...sub, account, mode }))
 }
 
-export function unsubscribePush(endpoint: string): Promise<void> {
-  return request('/api/push/subscriptions', json('DELETE', { endpoint }))
+export function unsubscribePush(endpoint: string, account: string): Promise<void> {
+  return request('/api/push/subscriptions', json('DELETE', { endpoint, account }))
 }
 
 export function getAccount(): Promise<Account> {
