@@ -20,7 +20,7 @@ type CreateShareParams struct {
 	CommentID string
 }
 
-// Shares link the chat message that shows a post and the comment on the post that links back to it (migration 023).
+// Shares link the chat message that shows a post and the comment on the post that links back to it.
 func (q *Queries) CreateShare(ctx context.Context, arg CreateShareParams) error {
 	_, err := q.db.ExecContext(ctx, createShare, arg.MessageID, arg.CommentID)
 	return err

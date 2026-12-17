@@ -1,4 +1,4 @@
--- Shares link the chat message that shows a post and the comment on the post that links back to it (migration 023).
+-- Shares link the chat message that shows a post and the comment on the post that links back to it.
 
 -- name: CreateShare :exec
 INSERT INTO shares (message_id, comment_id) VALUES (sqlc.arg(message_id), sqlc.arg(comment_id));
