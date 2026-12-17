@@ -54,6 +54,7 @@ export function EditorImage({ editor, node, getPos, selected, updateAttributes, 
         <span className="mb-1 block text-sm text-mute">Gallery of {run.count} images</span>
       )}
       <ImageCard
+        shareableImage={node.attrs.shareableImage}
         src={node.attrs.src as string}
         alt={(node.attrs.alt as string | null) ?? ''}
         onAltChange={(alt) => updateAttributes({ alt })}

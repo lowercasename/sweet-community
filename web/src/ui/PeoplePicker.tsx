@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Avatar } from './Avatar'
-import { Icon } from './Icon'
+import { RemovableBadge } from './RemovableBadge'
 import { Input } from './Input'
 
 interface PersonOption {
@@ -35,19 +35,9 @@ export function PeoplePicker({ people, value, onChange, disabled }: PeoplePicker
             className="flex max-h-28 flex-wrap gap-2 overflow-y-auto border-b border-line p-3"
           >
             {selected.map((person) => (
-              <button
-                key={person.id}
-                type="button"
-                aria-label={`Remove ${person.name}`}
-                onClick={() => remove(person.id)}
-                className="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-2 rounded-full border border-line px-2 py-1 text-sm text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-sweet disabled:cursor-default"
-              >
+              <RemovableBadge key={person.id} name={person.name} onRemove={() => remove(person.id)}>
                 <Avatar name={person.name} picture={person.picture} size="xs" decorative />
-                <span className="truncate" title={person.name}>
-                  {person.name}
-                </span>
-                <Icon name="remove" size={14} />
-              </button>
+              </RemovableBadge>
             ))}
           </div>
         )}

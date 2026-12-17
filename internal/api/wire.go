@@ -292,3 +292,26 @@ func wireMySettings(userID string, rows []store.ListUserSettingsRow) MySettings 
 func wireRoomSidebar(row store.GetRoomSidebarRow) RoomSidebar {
 	return RoomSidebar{UserID: row.UserID, GroupID: row.GroupID, InSidebar: row.InSidebar != 0}
 }
+
+type CommunityGIF struct {
+	Image
+	Name      string `json:"name"`
+	Tags      string `json:"tags"`
+	Favourite bool   `json:"favourite"`
+	CanRemove bool   `json:"can_remove"`
+}
+
+type GIFLibrary struct {
+	GIFs []CommunityGIF `json:"gifs"`
+}
+
+func wireGIFs(rows []store.ListGIFsRow, a perm.Actor) GIFLibrary {
+	out := GIFLibrary{GIFs: make([]CommunityGIF, 0, len(rows))}
+	for _, r := range rows {
+		out.GIFs = append(out.GIFs, CommunityGIF{
+			Image: Image{ID: r.ImageID, URL: imageURL(r.ImageID), Width: r.Width, Height: r.Height},
+			Name:  r.Name, Tags: r.Tags, Favourite: r.Favourite, CanRemove: perm.RemoveGIF(a, r.UploaderID),
+		})
+	}
+	return out
+}

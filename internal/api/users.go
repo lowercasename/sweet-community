@@ -93,6 +93,12 @@ func (s *Server) removeUser(w http.ResponseWriter, r *http.Request) {
 		if err := qtx.ForgetUserReactionEvents(ctx, uid); err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}
+		if err := qtx.DeleteUserGIFFavourites(ctx, uid); err != nil {
+			return nil, nil, http.StatusInternalServerError, err
+		}
+		if err := qtx.DeleteUserGIFs(ctx, uid); err != nil {
+			return nil, nil, http.StatusInternalServerError, err
+		}
 		if err := qtx.DeleteUserReactions(ctx, uid); err != nil {
 			return nil, nil, http.StatusInternalServerError, err
 		}

@@ -3,6 +3,7 @@
 export const ROOT_ID = '00000000-0000-7000-8000-000000000000'
 
 export const keys = {
+  gifs: ['gifs'] as const,
   devicePush: (id?: string) => ['devicePush', id] as const,
   me: ['me'] as const,
   /** A link's preview card, by address. */

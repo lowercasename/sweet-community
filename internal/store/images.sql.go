@@ -111,6 +111,7 @@ func (q *Queries) GetImage(ctx context.Context, id string) (Image, error) {
 
 const imageVisibleTo = `-- name: ImageVisibleTo :one
 SELECT EXISTS (SELECT 1 FROM images i WHERE i.id = ?1 AND i.uploader_id = ?2)
+    OR EXISTS (SELECT 1 FROM community_gifs WHERE image_id = ?1)
     OR EXISTS (SELECT 1 FROM users u WHERE u.picture_id = ?1)
     OR EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_id = ?1)
     OR EXISTS (SELECT 1 FROM groups g JOIN memberships m ON m.group_id = g.id AND m.user_id = ?2 AND m.hidden_at IS NULL
@@ -128,7 +129,7 @@ type ImageVisibleToParams struct {
 	ViewerID string
 }
 
-// Reports whether a viewer can see an image. The viewer can see it if they uploaded it, if it is any user's profile
+// Reports whether a viewer can see an image. The viewer can see it if they uploaded it, if it is a community GIF, if it is any user's profile
 // picture or a link preview's picture, if it is the picture of a group they are in, or if a live post, comment or
 // message in a group they are in uses it. Staff other than the reported author also see an image in the copy kept
 // by an open report, so they can judge the report. Seeing an image means it exists, because every reference to an

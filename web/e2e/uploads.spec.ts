@@ -86,7 +86,7 @@ test.describe('image uploads', () => {
     await expect(posts(kit.page).getByRole('button', { name: 'Post', exact: true })).toBeDisabled()
     await kit.page.screenshot({ path: 'test-results/upload-pending.png' })
     await release()
-    await expect(card.getByPlaceholder(/Describe this image/)).toBeVisible()
+    await expect(card.getByLabel(/Describe this image/)).toBeVisible()
     await posts(kit.page).getByRole('button', { name: 'Post', exact: true }).click()
     await expect(kit.page.getByRole('article').filter({ hasText: words }).locator('img[src^="/img/"]')).toBeVisible()
     await kit.context.close()
@@ -118,7 +118,7 @@ test.describe('image uploads', () => {
     await expect(cards).toHaveCount(2)
     await expect(cards.getByText('Failed to upload', { exact: true })).toHaveCount(2)
     await expect(cards.nth(1).getByText('That image is too large')).toBeVisible()
-    await expect(cards.getByPlaceholder(/Describe this image/)).toHaveCount(0)
+    await expect(cards.getByLabel(/Describe this image/)).toHaveCount(0)
     await expect(posts(kit.page).getByText('Failed to upload 2 of 2 images')).toBeVisible()
     await expect(kit.page.getByText(/502|Bad Gateway/)).toHaveCount(0)
     await expect(posts(kit.page).getByRole('button', { name: 'Post', exact: true })).toBeDisabled()
@@ -126,7 +126,7 @@ test.describe('image uploads', () => {
 
     await kit.page.unroute('**/api/images')
     await cards.first().getByRole('button', { name: 'Try again' }).click()
-    await expect(cards.first().getByPlaceholder(/Describe this image/)).toBeVisible()
+    await expect(cards.first().getByLabel(/Describe this image/)).toBeVisible()
     await expect(posts(kit.page).getByText('Failed to upload 1 of 2 images')).toBeVisible()
     await cards.nth(1).getByRole('button', { name: 'Remove image' }).click()
     await expect(posts(kit.page).getByText(/Failed to upload/)).toHaveCount(0)
@@ -150,7 +150,7 @@ test.describe('image uploads', () => {
     await expect(chat(kit.page).getByRole('button', { name: 'Send' })).toBeDisabled()
     await kit.page.unroute('**/api/images')
     await card.getByRole('button', { name: 'Try again' }).click()
-    await expect(card.getByPlaceholder(/Describe this image/)).toBeVisible()
+    await expect(card.getByLabel(/Describe this image/)).toBeVisible()
     await expect(chat(kit.page).getByRole('button', { name: 'Send' })).toBeEnabled()
     await kit.context.close()
   })
@@ -190,7 +190,7 @@ test.describe('image uploads', () => {
     await expect(
       posts(kit.page)
         .locator('.image-card')
-        .getByPlaceholder(/Describe this image/),
+        .getByLabel(/Describe this image/),
     ).toHaveCount(3)
     expect(bodies).toHaveLength(3)
     const [jpeg, webp, large] = bodies
@@ -241,7 +241,7 @@ test.describe('image uploads', () => {
     await chat(kit.page)
       .locator('input[type=file]')
       .setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png(200, 320, [42, 143, 203]) })
-    await expect(card.getByPlaceholder(/Describe this image/)).toBeVisible()
+    await expect(card.getByLabel(/Describe this image/)).toBeVisible()
     await held[0].continue()
     await kit.page.unroute('**/api/groups/*/messages')
     await expect(chatEditor(kit.page)).toHaveText('')

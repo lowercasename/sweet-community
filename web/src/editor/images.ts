@@ -148,6 +148,7 @@ function upload(editor: Editor, key: string) {
         width: img.width,
         height: img.height,
         'data-image-id': img.id,
+        shareableImage: img,
         upload: null,
         progress: null,
         failed: null,
@@ -217,13 +218,21 @@ export function insertImages(editor: Editor, files: File[]) {
   for (const a of added) upload(editor, a.key)
 }
 
+export const imageAttrs = (img: UploadedImage, alt = '') => ({
+  src: img.url,
+  alt,
+  width: img.width,
+  height: img.height,
+  'data-image-id': img.id,
+})
+
 /** The <img> elements for the images attached above a message, serialised as the editor would serialise them. */
 export function imagesHtml(images: (UploadedImage & { alt: string })[]): string {
   return images
     .map((img) => {
       const el = document.createElement('img')
       // The attribute order matches TipTap's serialisation and the server's fixtures.
-      const attrs = { src: img.url, alt: img.alt, width: img.width, height: img.height, 'data-image-id': img.id }
+      const attrs = imageAttrs(img, img.alt)
       for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v))
       return el.outerHTML
     })

@@ -5,8 +5,16 @@ import { mentionSuggestionKey, withMentions } from '../editor/mentions'
 import { useMe, useMembers, useUsers } from '../data/hooks'
 import { clearDraft, loadDraft, saveDraft, watchDraft } from '../editor/drafts'
 import { Alert, Button, EditorLayout, EditorSurface, Form, ImageCard, Stack } from '../ui'
-import { convertAndUpload, failedUploads, failureReason, imageFiles, imagesHtml, insertImages } from '../editor/images'
-import type { UploadedImage } from '../api'
+import {
+  convertAndUpload,
+  failedUploads,
+  failureReason,
+  imageFiles,
+  imageAttrs,
+  imagesHtml,
+  insertImages,
+} from '../editor/images'
+import type { CommunityGIF, UploadedImage } from '../api'
 import { EditorToolbar } from './EditorToolbar'
 import { embedLinks } from '../editor/embed'
 
@@ -328,14 +336,20 @@ export function BodyEditor({
     ? !busy && !disabled && ready
     : !!editor && (!isEmpty || attached.length > 0) && !disabled && !busy && ready
 
-  const submit = async () => {
-    if (!editor || !canSubmit) return
+  const submit = async (gif?: CommunityGIF) => {
+    if (!editor || (gif ? busy || disabled : !canSubmit)) return
     // A link on its own line becomes a card: in chat every such line, in a post or a comment the last one, which the
     // author saved without pressing Enter after it.
-    embedLinks(editor, enterSubmits ? 'all' : 'last')
+    if (!gif) embedLinks(editor, enterSubmits ? 'all' : 'last')
     setBusy(true)
     setError(null)
     try {
+      if (gif) {
+        await onSubmit(imagesHtml([{ ...gif, alt: gif.name }]))
+        closeTools()
+        editor.commands.focus()
+        return
+      }
       const sending = attached
       const sent = sending.flatMap((a) => (a.uploaded ? [{ ...a.uploaded, alt: a.alt }] : []))
       await onSubmit(imagesHtml(sent) + (isEmpty ? '' : editor.getHTML()))
@@ -367,6 +381,7 @@ export function BodyEditor({
               <ImageCard
                 key={a.key}
                 src={a.uploaded?.url ?? a.preview}
+                shareableImage={a.uploaded}
                 alt={a.alt}
                 onAltChange={(alt) => update(a.key, { alt })}
                 onAltEnter={() => editor?.commands.focus()}
@@ -392,6 +407,23 @@ export function BodyEditor({
           tools={
             <EditorToolbar
               editor={editor}
+              gif={
+                images === 'attached'
+                  ? { send: true, disabled: busy || disabled, onPick: submit }
+                  : takesImages && editor
+                    ? {
+                        onPick: (gif) => {
+                          setError(null)
+                          editor
+                            .chain()
+                            .focus()
+                            .insertContent({ type: 'image', attrs: imageAttrs(gif, gif.name) })
+                            .run()
+                          closeTools()
+                        },
+                      }
+                    : undefined
+              }
               onImage={
                 takesImages
                   ? (files) => {
